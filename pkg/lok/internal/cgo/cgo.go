@@ -38,6 +38,10 @@ func InitWithUserProfile(installPath, profilePath string) (*Office, error) {
 	cProfile := C.CString(profilePath)
 	defer C.free(unsafe.Pointer(cProfile))
 
+	if msg := C.lok_bridge_disable_nss_http(cInstall); msg != nil {
+		return nil, fmt.Errorf("disable NSS HTTP fetches: %s", C.GoString(msg))
+	}
+
 	handle := C.lok_bridge_init_2(cInstall, cProfile)
 	if handle == nil {
 		return nil, errors.New("lok_bridge_init_2 returned nil")

@@ -18,6 +18,9 @@ typedef struct {
     int nRequests;
 } PasswordState;
 
+// Network.
+const char* lok_bridge_disable_nss_http(const char* installPath);
+
 // Office lifecycle.
 LoKit* lok_bridge_init_2(const char* installPath, const char* userProfilePath);
 void lok_bridge_destroy(LoKit* pOffice);

@@ -1,6 +1,9 @@
 #include "lokbridge.h"
 
+#include <dlfcn.h>
+#include <limits.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <string.h>
 
 // Values from LibreOfficeKitEnums.h, which cannot be included from C: it
@@ -8,6 +11,165 @@
 // guard. Both values are part of the LibreOfficeKit ABI and never change.
 #define LOK_BRIDGE_CALLBACK_DOCUMENT_PASSWORD 20
 #define LOK_BRIDGE_FEATURE_DOCUMENT_PASSWORD (1ULL << 0)
+
+// LibreOffice validates the certificate of a signed document with NSS, and
+// asks NSS to fetch missing issuer certificates from the URL the certificate
+// names. NSS sends that request, and its OCSP and CRL requests, with the HTTP
+// client registered through SEC_RegisterDefaultHttpClient, or its built-in one
+// when none is. The built-in client ignores LibreOffice's proxy settings and
+// http_proxy, and writes the URL into the request line unchecked, so a
+// document could reach any host and inject lines into the request.
+//
+// lok_bridge_disable_nss_http registers a client that refuses every request.
+// NSS registers its built-in client only while it initializes, so lok
+// initializes NSS first. LibreOffice's own NSS_InitReadWrite then returns
+// early and keeps the refusing client. Without fetched issuers a signature
+// shows as not validated, which changes nothing in the exported PDF.
+//
+// The declarations below mirror NSS's seccomon.h and ocspt.h. lok resolves NSS
+// at run time and its release binaries are cross-compiled, so it does not
+// build against NSS headers. NSS has kept this ABI unchanged since 3.11.
+typedef enum { SECFailure = -1, SECSuccess = 0 } SECStatus;
+typedef void* SEC_HTTP_SERVER_SESSION;
+typedef void* SEC_HTTP_REQUEST_SESSION;
+typedef struct PRPollDesc PRPollDesc;
+typedef unsigned short PRUint16;
+typedef unsigned int PRUint32;
+typedef PRUint32 PRIntervalTime;
+
+typedef struct {
+    SECStatus (*createSessionFcn)(const char*, PRUint16,
+                                  SEC_HTTP_SERVER_SESSION*);
+    SECStatus (*keepAliveSessionFcn)(SEC_HTTP_SERVER_SESSION, PRPollDesc**);
+    SECStatus (*freeSessionFcn)(SEC_HTTP_SERVER_SESSION);
+    SECStatus (*createFcn)(SEC_HTTP_SERVER_SESSION, const char*, const char*,
+                           const char*, const PRIntervalTime,
+                           SEC_HTTP_REQUEST_SESSION*);
+    SECStatus (*setPostDataFcn)(SEC_HTTP_REQUEST_SESSION, const char*,
+                                const PRUint32, const char*);
+    SECStatus (*addHeaderFcn)(SEC_HTTP_REQUEST_SESSION, const char*,
+                              const char*);
+    SECStatus (*trySendAndReceiveFcn)(SEC_HTTP_REQUEST_SESSION, PRPollDesc**,
+                                      PRUint16*, const char**, const char**,
+                                      const char**, PRUint32*);
+    SECStatus (*cancelFcn)(SEC_HTTP_REQUEST_SESSION);
+    SECStatus (*freeFcn)(SEC_HTTP_REQUEST_SESSION);
+} SEC_HttpClientFcnV1;
+
+typedef struct {
+    PRUint16 version;
+    union {
+        SEC_HttpClientFcnV1 ftable1;
+    } fcnTable;
+} SEC_HttpClientFcn;
+
+static SECStatus refuse_create_session(const char* host, PRUint16 port,
+                                       SEC_HTTP_SERVER_SESSION* session) {
+    return SECFailure;
+}
+
+static SECStatus refuse_keep_alive(SEC_HTTP_SERVER_SESSION session,
+                                   PRPollDesc** pollDesc) {
+    return SECFailure;
+}
+
+static SECStatus refuse_free_session(SEC_HTTP_SERVER_SESSION session) {
+    return SECFailure;
+}
+
+static SECStatus refuse_create_request(SEC_HTTP_SERVER_SESSION session,
+                                       const char* protocol,
+                                       const char* path, const char* method,
+                                       const PRIntervalTime timeout,
+                                       SEC_HTTP_REQUEST_SESSION* request) {
+    return SECFailure;
+}
+
+static SECStatus refuse_set_post_data(SEC_HTTP_REQUEST_SESSION request,
+                                      const char* data, const PRUint32 length,
+                                      const char* contentType) {
+    return SECFailure;
+}
+
+static SECStatus refuse_add_header(SEC_HTTP_REQUEST_SESSION request,
+                                   const char* name, const char* value) {
+    return SECFailure;
+}
+
+static SECStatus refuse_try_fcn(SEC_HTTP_REQUEST_SESSION request,
+                                PRPollDesc** pollDesc, PRUint16* responseCode,
+                                const char** contentType,
+                                const char** headers, const char** data,
+                                PRUint32* length) {
+    return SECFailure;
+}
+
+static SECStatus refuse_cancel(SEC_HTTP_REQUEST_SESSION request) {
+    return SECFailure;
+}
+
+static SECStatus refuse_free_request(SEC_HTTP_REQUEST_SESSION request) {
+    return SECFailure;
+}
+
+static const SEC_HttpClientFcn refusingHttpClient = {
+    .version = 1,
+    .fcnTable.ftable1 = {
+        refuse_create_session, refuse_keep_alive, refuse_free_session,
+        refuse_create_request, refuse_set_post_data, refuse_add_header,
+        refuse_try_fcn, refuse_cancel, refuse_free_request,
+    },
+};
+
+// LibreOffice builds from The Document Foundation ship their own libnss3.so
+// next to the program, distribution packages use the system one. Opening the
+// same file LibreOffice will load keeps a single NSS instance in the process.
+static void* open_nss(const char* installPath) {
+    char path[PATH_MAX];
+    int n = snprintf(path, sizeof path, "%s/libnss3.so", installPath);
+    if (n > 0 && (size_t)n < sizeof path) {
+        void* handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+        if (handle) return handle;
+    }
+
+    return dlopen("libnss3.so", RTLD_NOW | RTLD_GLOBAL);
+}
+
+// Returns NULL on success, or a message valid until the next call. lok calls
+// it once per LibreOffice initialization, which the caller serializes.
+const char* lok_bridge_disable_nss_http(const char* installPath) {
+    static char message[512];
+
+    void* nss = open_nss(installPath);
+    if (!nss) {
+        snprintf(message, sizeof message, "open libnss3.so: %s", dlerror());
+        return message;
+    }
+
+    int (*isInitialized)(void) = dlsym(nss, "NSS_IsInitialized");
+    SECStatus (*noDBInit)(const char*) = dlsym(nss, "NSS_NoDB_Init");
+    SECStatus (*registerClient)(const SEC_HttpClientFcn*) =
+        dlsym(nss, "SEC_RegisterDefaultHttpClient");
+    const SEC_HttpClientFcn* (*registeredClient)(void) =
+        dlsym(nss, "SEC_GetRegisteredHttpClient");
+    if (!isInitialized || !noDBInit || !registerClient || !registeredClient) {
+        snprintf(message, sizeof message, "libnss3.so lacks the HTTP client API");
+        return message;
+    }
+
+    if (!isInitialized() && noDBInit(NULL) != SECSuccess) {
+        snprintf(message, sizeof message, "NSS_NoDB_Init failed");
+        return message;
+    }
+
+    if (registerClient(&refusingHttpClient) != SECSuccess ||
+        registeredClient() != &refusingHttpClient) {
+        snprintf(message, sizeof message, "SEC_RegisterDefaultHttpClient failed");
+        return message;
+    }
+
+    return NULL;
+}
 
 LoKit* lok_bridge_init_2(const char* installPath,
                          const char* userProfilePath) {
