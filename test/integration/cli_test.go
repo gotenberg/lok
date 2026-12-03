@@ -150,7 +150,8 @@ func TestCLI_LongRunningFailureCodes(t *testing.T) {
 }
 
 type longRunningResponse struct {
-	Success bool   `json:"success"`
-	Code    string `json:"code"`
-	Error   string `json:"error"`
+	Success      bool     `json:"success"`
+	Code         string   `json:"code"`
+	Error        string   `json:"error"`
+	FontsMissing []string `json:"fontsMissing"`
 }

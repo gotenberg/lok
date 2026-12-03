@@ -23,7 +23,7 @@ func convertFixture(t *testing.T, input string, opts lok.Options) string {
 
 	out := filepath.Join(t.TempDir(), "out.pdf")
 
-	if err := lok.Convert(sharedOffice, input, out, opts); err != nil {
+	if _, err := lok.Convert(sharedOffice, input, out, opts); err != nil {
 		t.Fatalf("Convert failed: %v", err)
 	}
 

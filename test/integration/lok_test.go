@@ -261,7 +261,7 @@ func TestConvert_WithLandscape(t *testing.T) {
 	opts := lok.DefaultOptions()
 	opts.Landscape = true
 
-	err := lok.Convert(sharedOffice, inputPath, outPath, opts)
+	_, err := lok.Convert(sharedOffice, inputPath, outPath, opts)
 	if err != nil {
 		t.Fatalf("Convert with landscape failed: %v", err)
 	}
@@ -276,7 +276,7 @@ func TestConvert_WithPageRanges(t *testing.T) {
 	opts := lok.DefaultOptions()
 	opts.PageRanges = "1"
 
-	err := lok.Convert(sharedOffice, inputPath, outPath, opts)
+	_, err := lok.Convert(sharedOffice, inputPath, outPath, opts)
 	if err != nil {
 		t.Fatalf("Convert with page ranges failed: %v", err)
 	}

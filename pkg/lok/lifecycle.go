@@ -98,15 +98,15 @@ func (lc *Lifecycle) Office() *Office {
 // Convert is not safe for concurrent use: it shares a single [Office], and a
 // conversion workflow is not atomic. Serialize calls with an external lock or a
 // queue.
-func (lc *Lifecycle) Convert(inputPath, outputPath string, opts Options) error {
-	err := Convert(lc.office, inputPath, outputPath, opts)
+func (lc *Lifecycle) Convert(inputPath, outputPath string, opts Options) (Report, error) {
+	report, err := Convert(lc.office, inputPath, outputPath, opts)
 	if err != nil {
-		return err
+		return Report{}, err
 	}
 
 	lc.afterConversion()
 
-	return nil
+	return report, nil
 }
 
 // afterConversion increments the conversion counter and performs memory

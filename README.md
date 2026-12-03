@@ -72,6 +72,12 @@ lok --long-running --libreoffice-program-path /usr/lib/libreoffice/program
 { "success": true }
 ```
 
+A successful response lists in `fontsMissing` the font families the document asks for that LibreOffice did not have and drew with another font. A metric-compatible replacement, such as Carlito for Calibri, keeps the layout and is not listed. An entry can be a `;`-separated list when the document names one, such as `Batang;바탕`. Single-shot mode prints the same list as a warning on stderr.
+
+```json
+{ "success": true, "fontsMissing": ["Minion Pro"] }
+```
+
 A failed request also carries a `code`, so you can branch on it without parsing `error`: `invalid_request`, `invalid_password` (LibreOffice rejected the password given for an encrypted document), `load_failed`, `save_failed`, `office_destroyed`, `panic` or `unknown`.
 
 ```json
@@ -113,8 +119,13 @@ opts := lok.DefaultOptions()
 opts.Landscape = true
 opts.Quality = 50
 
-if err := lok.Convert(office, "input.docx", "output.pdf", opts); err != nil {
+report, err := lok.Convert(office, "input.docx", "output.pdf", opts)
+if err != nil {
     log.Fatal(err)
+}
+
+if len(report.FontsMissing) > 0 {
+    log.Printf("fonts missing: %v", report.FontsMissing)
 }
 ```
 
@@ -141,7 +152,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-err = lc.Convert("input.docx", "output.pdf", lok.DefaultOptions())
+report, err := lc.Convert("input.docx", "output.pdf", lok.DefaultOptions())
 ```
 
 ## Contributing

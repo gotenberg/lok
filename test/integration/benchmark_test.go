@@ -37,7 +37,7 @@ func BenchmarkLifecycle_200Conversions(b *testing.B) {
 	for i := 0; i < 200; i++ {
 		outPath := filepath.Join(b.TempDir(), fmt.Sprintf("output_%d.pdf", i))
 
-		err = lc.Convert(inputPath, outPath, lok.DefaultOptions())
+		_, err = lc.Convert(inputPath, outPath, lok.DefaultOptions())
 		if err != nil {
 			b.Fatalf("Convert %d failed: %v", i, err)
 		}

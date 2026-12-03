@@ -24,6 +24,14 @@ const ResetLocaleMacroURL = "macro:///Standard.LokGeometry.ResetLocale"
 // LibreOffice queued, such as a document's load event.
 const ProcessEventsMacroURL = "macro:///Standard.LokGeometry.ProcessEvents"
 
+// StartFontTrackingMacroURL is the runMacro URL of the macro that starts
+// recording which fonts LibreOffice draws the requested fonts with.
+const StartFontTrackingMacroURL = "macro:///Standard.LokGeometry.StartFontTracking"
+
+// FinishFontTrackingMacroURL is the runMacro URL of the macro that stops the
+// recording and writes it to the file named by LOK_FONT_MAPPINGS.
+const FinishFontTrackingMacroURL = "macro:///Standard.LokGeometry.FinishFontTracking"
+
 // Install establishes the profile at profileDir using the LibreOffice in
 // programPath, then adds the geometry macro to its Standard Basic library.
 func Install(programPath, profileDir string) error {

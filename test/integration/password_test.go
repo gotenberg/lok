@@ -59,14 +59,14 @@ func TestPassword(t *testing.T) {
 				opts := lok.DefaultOptions()
 				opts.Password = "wrong"
 
-				err := lok.Convert(sharedOffice, input, filepath.Join(t.TempDir(), "out.pdf"), opts)
+				_, err := lok.Convert(sharedOffice, input, filepath.Join(t.TempDir(), "out.pdf"), opts)
 				if !errors.Is(err, lok.ErrLoadFailed) || !errors.Is(err, lok.ErrInvalidPassword) {
 					t.Fatalf("Convert with a wrong password: got %v, want ErrLoadFailed and ErrInvalidPassword", err)
 				}
 			})
 
 			t.Run("missing password fails", func(t *testing.T) {
-				err := lok.Convert(sharedOffice, input, filepath.Join(t.TempDir(), "out.pdf"), lok.DefaultOptions())
+				_, err := lok.Convert(sharedOffice, input, filepath.Join(t.TempDir(), "out.pdf"), lok.DefaultOptions())
 				if !errors.Is(err, lok.ErrLoadFailed) {
 					t.Fatalf("Convert without a password: got %v, want ErrLoadFailed", err)
 				}

@@ -17,7 +17,7 @@ func TestLifecycle_MultipleConversions(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		outPath := filepath.Join(t.TempDir(), "output.pdf")
 
-		err := lok.Convert(sharedOffice, inputPath, outPath, lok.DefaultOptions())
+		_, err := lok.Convert(sharedOffice, inputPath, outPath, lok.DefaultOptions())
 		if err != nil {
 			t.Fatalf("Convert %d failed: %v", i, err)
 		}

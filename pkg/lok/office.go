@@ -41,6 +41,10 @@ const (
 	showChangesEnv   = "LOK_SHOW_CHANGES"
 )
 
+// fontMappingsEnv names the file the font-tracking macro writes its recording
+// to.
+const fontMappingsEnv = "LOK_FONT_MAPPINGS"
+
 // preparation lists the document changes the preparation macro applies before
 // export. width and height are in 1/100 mm; 0 keeps the document's current
 // size.
@@ -177,6 +181,68 @@ func (o *Office) prepareDocument(p preparation) error {
 
 	if err != nil {
 		return fmt.Errorf("%w: preparing document: %w", ErrSaveFailed, err)
+	}
+
+	return nil
+}
+
+// exportTrackingFonts runs export while LibreOffice records which fonts it
+// draws the requested fonts with, and returns the families it had to replace.
+// The PDF export lays out every page it writes, while a load lays out only
+// part of a document, and none of a spreadsheet.
+func (o *Office) exportTrackingFonts(export func() error) ([]string, error) {
+	dir, err := os.MkdirTemp("", "lok-fonts-")
+	if err != nil {
+		return nil, fmt.Errorf("%w: tracking fonts: %w", ErrSaveFailed, err)
+	}
+
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	if err := o.runFontTrackingMacro(profile.StartFontTrackingMacroURL, ""); err != nil {
+		return nil, err
+	}
+
+	exportErr := export()
+
+	// Stop the recording even after a failed export, so it does not grow
+	// until the next load resets it.
+	mappingsPath := filepath.Join(dir, "mappings.txt")
+	stopErr := o.runFontTrackingMacro(profile.FinishFontTrackingMacroURL, mappingsPath)
+
+	if exportErr != nil {
+		return nil, exportErr
+	}
+
+	if stopErr != nil {
+		return nil, stopErr
+	}
+
+	mappings, err := os.ReadFile(mappingsPath)
+	if err != nil {
+		return nil, fmt.Errorf("%w: reading font mappings: %w", ErrSaveFailed, err)
+	}
+
+	return missingFonts(string(mappings)), nil
+}
+
+// runFontTrackingMacro runs a font-tracking macro, passing mappingsPath when
+// not empty.
+func (o *Office) runFontTrackingMacro(macroURL, mappingsPath string) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	if o.closed {
+		return ErrOfficeDestroyed
+	}
+
+	if mappingsPath != "" {
+		// Safe for the same reason as in prepareDocument: Office calls are
+		// serialized and the macro runs synchronously.
+		defer setEnv(fontMappingsEnv, mappingsPath)()
+	}
+
+	if err := o.internal.RunMacro(macroURL); err != nil {
+		return fmt.Errorf("%w: tracking fonts: %w", ErrSaveFailed, err)
 	}
 
 	return nil

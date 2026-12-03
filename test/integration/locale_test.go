@@ -80,7 +80,7 @@ func TestLocale_Invalid(t *testing.T) {
 	opts := lok.DefaultOptions()
 	opts.Locale = "en-AU,Batch=false"
 
-	err := lok.Convert(sharedOffice, testdataPath(t, "locale.xlsx"), filepath.Join(t.TempDir(), "out.pdf"), opts)
+	_, err := lok.Convert(sharedOffice, testdataPath(t, "locale.xlsx"), filepath.Join(t.TempDir(), "out.pdf"), opts)
 	if !errors.Is(err, lok.ErrInvalidLocale) {
 		t.Fatalf("Convert() = %v, want ErrInvalidLocale", err)
 	}

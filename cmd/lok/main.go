@@ -253,10 +253,14 @@ func runOnce(opts *cliOptions) int {
 	// Skip office.Close() to avoid LibreOffice signal handler conflict with
 	// Go's runtime on process exit.
 
-	err = lok.Convert(office, opts.inputPath, opts.outputPath, opts.lokOpts)
+	report, err := lok.Convert(office, opts.inputPath, opts.outputPath, opts.lokOpts)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return exitError
+	}
+
+	if len(report.FontsMissing) > 0 {
+		fmt.Fprintf(os.Stderr, "warning: fonts missing: %s\n", strings.Join(report.FontsMissing, ", "))
 	}
 
 	office.TrimMemory(0)
@@ -334,6 +338,9 @@ type longRunningResponse struct {
 	Success bool   `json:"success"`
 	Code    string `json:"code,omitempty"`
 	Error   string `json:"error,omitempty"`
+	// FontsMissing lists the font families LibreOffice drew with another
+	// font. See [lok.Report].
+	FontsMissing []string `json:"fontsMissing,omitempty"`
 }
 
 // Failure codes of a long-running response.
@@ -421,7 +428,7 @@ func processRequest(office *lok.Office, line []byte) (resp longRunningResponse) 
 		return longRunningResponse{Code: codeInvalidRequest, Error: "inputPath and outputPath are required"}
 	}
 
-	err := lok.Convert(office, req.InputPath, req.OutputPath, buildOptsFromRequest(req))
+	report, err := lok.Convert(office, req.InputPath, req.OutputPath, buildOptsFromRequest(req))
 
 	// Trim caches after each conversion attempt, matching single-shot mode.
 	office.TrimMemory(0)
@@ -430,7 +437,7 @@ func processRequest(office *lok.Office, line []byte) (resp longRunningResponse) 
 		return failure(err)
 	}
 
-	return longRunningResponse{Success: true}
+	return longRunningResponse{Success: true, FontsMissing: report.FontsMissing}
 }
 
 func buildOptsFromRequest(req longRunningRequest) lok.Options {

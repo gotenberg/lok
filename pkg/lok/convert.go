@@ -25,9 +25,12 @@ import (
 // A .csv input (any case) loads with [DefaultCSVFilterOptions] when
 // [Options.FilterOptions] is empty. Other formats get no filter options by
 // default: the Writer text filter would read the CSV token as an encoding name.
-func Convert(office *Office, inputPath, outputPath string, opts Options) error {
+//
+// The returned [Report] lists the font families the document asks for that
+// LibreOffice drew with another font.
+func Convert(office *Office, inputPath, outputPath string, opts Options) (Report, error) {
 	if err := ValidateLocale(opts.Locale); err != nil {
-		return err
+		return Report{}, err
 	}
 
 	if opts.FilterOptions == "" && strings.EqualFold(filepath.Ext(inputPath), ".csv") {
@@ -48,7 +51,7 @@ func Convert(office *Office, inputPath, outputPath string, opts Options) error {
 
 	doc, err := office.LoadDocumentWithPassword(inputPath, BuildLoadOptions(opts), opts.Password)
 	if err != nil {
-		return err
+		return Report{}, err
 	}
 
 	defer doc.Close()
@@ -64,10 +67,27 @@ func Convert(office *Office, inputPath, outputPath string, opts Options) error {
 		showChanges:       opts.ShowTrackedChanges,
 	})
 	if err != nil {
-		return err
+		return Report{}, err
 	}
 
 	filterOptions := BuildFilterOptions(opts)
 
-	return doc.SaveAs(outputPath, "pdf", filterOptions)
+	fontsMissing, err := office.exportTrackingFonts(func() error {
+		return doc.SaveAs(outputPath, "pdf", filterOptions)
+	})
+	if err != nil {
+		return Report{}, err
+	}
+
+	return Report{FontsMissing: fontsMissing}, nil
+}
+
+// Report describes what LibreOffice noticed while converting a document.
+type Report struct {
+	// FontsMissing lists, sorted, the font families the document asks for
+	// that LibreOffice did not have and drew with another font. A family
+	// drawn with its metric-compatible replacement, such as Carlito for
+	// Calibri, is not listed: the layout stays the same. An entry may be a
+	// ";"-separated list when the document names one, such as "Batang;바탕".
+	FontsMissing []string
 }

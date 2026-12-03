@@ -92,4 +92,30 @@ End Sub
 Sub ProcessEvents
   createUnoService(&quot;com.sun.star.awt.Toolkit&quot;).processEventsToIdle()
 End Sub
+
+&apos; Starts recording which fonts LibreOffice draws each requested font with.
+&apos; The recording covers every text layout until FinishFontTracking, and the
+&apos; next document load resets it.
+Sub StartFontTracking
+  createUnoService(&quot;com.sun.star.awt.Toolkit&quot;).startTrackingFontMappingUse()
+End Sub
+
+&apos; Stops the recording and writes it as UTF-8 to the file named by
+&apos; LOK_FONT_MAPPINGS, one line per mapping: the requested font, then each font
+&apos; drawn in its place, separated by tabs.
+Sub FinishFontTracking
+  Dim items, i, j, sLine, oOut
+  items = createUnoService(&quot;com.sun.star.awt.Toolkit&quot;).finishTrackingFontMappingUse()
+  oOut = createUnoService(&quot;com.sun.star.io.TextOutputStream&quot;)
+  oOut.setOutputStream(createUnoService(&quot;com.sun.star.ucb.SimpleFileAccess&quot;).openFileWrite(ConvertToURL(Environ(&quot;LOK_FONT_MAPPINGS&quot;))))
+  oOut.setEncoding(&quot;UTF-8&quot;)
+  For i = LBound(items) To UBound(items)
+    sLine = items(i).originalFont
+    For j = LBound(items(i).usedFonts) To UBound(items(i).usedFonts)
+      sLine = sLine &amp; Chr(9) &amp; items(i).usedFonts(j)
+    Next j
+    oOut.writeString(sLine &amp; Chr(10))
+  Next i
+  oOut.closeOutput()
+End Sub
 </script:module>
