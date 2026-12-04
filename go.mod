@@ -2,7 +2,7 @@ module github.com/gotenberg/lok
 
 go 1.27.3
 
-require github.com/gotenberg/litho v0.0.19
+require github.com/gotenberg/litho v0.0.24
 
 require (
 	github.com/andybalholm/brotli v1.3.0 // indirect
