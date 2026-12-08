@@ -1,6 +1,6 @@
 FROM debian:trixie-slim
 
-ARG GO_VERSION=1.27.3
+ARG GO_VERSION=1.27.5
 ARG GOLANGCI_LINT_VERSION=v2.15.0
 
 # LibreOffice packages, hyphenation dictionaries and the trixie-backports

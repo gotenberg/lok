@@ -3,7 +3,7 @@
 Go library providing CGO bindings to LibreOfficeKit for document-to-PDF conversion. Loads LibreOffice as an in-process shared library via `dlopen`. Two rules override everything else: **CGO safety** (every `C.CString` has a matching `C.free` in a defer, no dangling C pointers) and **thread safety** (LOK calls are serialized, no concurrent access to `LibreOfficeKit` or `LibreOfficeKitDocument` handles).
 
 - Module: `github.com/gotenberg/lok`
-- Go: 1.27.3+
+- Go: 1.27.5+
 - The Docker image builds golangci-lint at the version the Makefile pins, never the copy on your `PATH`.
 - Node.js (see `.node-version`), for Prettier linting
 - Docker (all build dependencies are installed in the Docker image)

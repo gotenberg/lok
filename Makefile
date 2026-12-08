@@ -1,4 +1,4 @@
-GO_VERSION ?= 1.27.3
+GO_VERSION ?= 1.27.5
 
 # golangci-lint runs at a pinned version, so a Homebrew upgrade cannot move the
 # findings under the zero-warnings policy. An env var of the same name overrides

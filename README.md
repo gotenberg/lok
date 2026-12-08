@@ -22,7 +22,7 @@ apt-get install -y \
   fonts-liberation
 ```
 
-- **Go 1.27.3+** with `CGO_ENABLED=1`
+- **Go 1.27.5+** with `CGO_ENABLED=1`
 - **gcc, libc6-dev**: C compiler and headers for CGO
 - **libreoffice-core, -writer, -calc, -impress**: LibreOffice runtime
 - **libreofficekit-dev**: C headers for the LibreOfficeKit API
