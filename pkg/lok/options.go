@@ -222,7 +222,8 @@ type Options struct {
 	// InitialView sets the initial view mode (0=default, 1=bookmarks, 2=thumbnails).
 	InitialView int
 
-	// InitialPage sets the page displayed when the PDF is opened.
+	// InitialPage sets the page displayed when the PDF is opened, counted
+	// from 1.
 	InitialPage int
 
 	// Magnification sets the default magnification mode.
@@ -290,18 +291,18 @@ type Options struct {
 //  10. Remove spaces: false, so leading and trailing spaces are kept.
 const DefaultCSVFilterOptions = "44/59/9,34,76,1,,0,false,true,true,false"
 
-// DefaultOptions returns [Options] with default values matching LibreOffice's
-// built-in PDF export defaults.
+// DefaultOptions returns [Options] with lok's PDF export defaults. They follow
+// LibreOffice's, but ExportNotes and SkipEmptyPages, which LibreOffice turns
+// on and lok leaves off.
 func DefaultOptions() Options {
 	return Options{
-		ExportBookmarks:       true,
-		Quality:               90,
-		MaxImageResolution:    300,
-		ReduceImageResolution: true,
-		Zoom:                  100,
-		UseTransitionEffects:  true,
-		// LibreOffice's export filter reads DisplayPDFDocumentTitle with true
-		// as its default, so only false has to reach it.
+		ExportBookmarks:         true,
+		Quality:                 90,
+		MaxImageResolution:      300,
+		ReduceImageResolution:   true,
+		InitialPage:             1,
+		Zoom:                    100,
+		UseTransitionEffects:    true,
 		DisplayPDFDocumentTitle: true,
 		OpenBookmarkLevels:      -1,
 		PaperFormat:             -1,
@@ -314,28 +315,25 @@ type filterProp struct {
 	Value any    `json:"value"`
 }
 
-// BuildFilterOptions serializes non-default [Options] fields into a JSON string
-// suitable for LibreOffice's saveAs filter options parameter.
+// BuildFilterOptions serializes [Options] into a JSON string suitable for
+// LibreOffice's saveAs filter options parameter.
 //
-// Fields matching [DefaultOptions] are omitted, as are nil pointer fields.
-// Landscape, Password, and UpdateIndexes are not filter options and are
-// always excluded.
-//
-// Returns an empty string when all fields match defaults.
+// Every bool and int field is sent, whatever its value. Empty strings, nil
+// pointers and a NativeWatermarkFontHeight of 0 are left out. Landscape,
+// Password, and UpdateIndexes are not filter options and are always excluded.
 func BuildFilterOptions(opts Options) string {
-	defaults := DefaultOptions()
 	props := make(map[string]filterProp)
 
-	addBool := func(name string, val, def bool) {
-		if val != def {
-			props[name] = filterProp{Type: "boolean", Value: val}
-		}
+	// LibreOffice's export filter turns on ExportNotes and IsSkipEmptyPages
+	// when they are absent, so a value left out for matching lok's default
+	// would not reach it. Sending every value keeps LibreOffice's defaults
+	// from applying.
+	addBool := func(name string, val bool) {
+		props[name] = filterProp{Type: "boolean", Value: val}
 	}
 
-	addLong := func(name string, val, def int) {
-		if val != def {
-			props[name] = filterProp{Type: "long", Value: val}
-		}
+	addLong := func(name string, val int) {
+		props[name] = filterProp{Type: "long", Value: val}
 	}
 
 	// addOptLong sends a set pointer even when it points to the zero value:
@@ -346,66 +344,66 @@ func BuildFilterOptions(opts Options) string {
 		}
 	}
 
-	addString := func(name string, val, def string) {
-		if val != def {
+	addString := func(name string, val string) {
+		if val != "" {
 			props[name] = filterProp{Type: "string", Value: val}
 		}
 	}
 
 	// String properties.
-	addString("PageRange", opts.PageRanges, defaults.PageRanges)
-	addString("Watermark", opts.NativeWatermarkText, defaults.NativeWatermarkText)
-	addString("WatermarkFontName", opts.NativeWatermarkFontName, defaults.NativeWatermarkFontName)
-	addString("TiledWatermark", opts.NativeTiledWatermarkText, defaults.NativeTiledWatermarkText)
+	addString("PageRange", opts.PageRanges)
+	addString("Watermark", opts.NativeWatermarkText)
+	addString("WatermarkFontName", opts.NativeWatermarkFontName)
+	addString("TiledWatermark", opts.NativeTiledWatermarkText)
 
 	// Bool properties.
-	addBool("ExportFormFields", opts.ExportFormFields, defaults.ExportFormFields)
-	addBool("AllowDuplicateFieldNames", opts.AllowDuplicateFieldNames, defaults.AllowDuplicateFieldNames)
-	addBool("ExportBookmarks", opts.ExportBookmarks, defaults.ExportBookmarks)
-	addBool("ExportBookmarksToPDFDestination", opts.ExportBookmarksToPdfDestination, defaults.ExportBookmarksToPdfDestination)
-	addBool("ExportPlaceholders", opts.ExportPlaceholders, defaults.ExportPlaceholders)
-	addBool("ExportNotes", opts.ExportNotes, defaults.ExportNotes)
-	addBool("ExportNotesPages", opts.ExportNotesPages, defaults.ExportNotesPages)
-	addBool("ExportOnlyNotesPages", opts.ExportOnlyNotesPages, defaults.ExportOnlyNotesPages)
-	addBool("ExportNotesInMargin", opts.ExportNotesInMargin, defaults.ExportNotesInMargin)
-	addBool("ConvertOOoTargetToPDFTarget", opts.ConvertOooTargetToPdfTarget, defaults.ConvertOooTargetToPdfTarget)
-	addBool("ExportLinksRelativeFsys", opts.ExportLinksRelativeFsys, defaults.ExportLinksRelativeFsys)
-	addBool("ExportHiddenSlides", opts.ExportHiddenSlides, defaults.ExportHiddenSlides)
-	addBool("IsSkipEmptyPages", opts.SkipEmptyPages, defaults.SkipEmptyPages)
-	addBool("IsAddStream", opts.AddOriginalDocumentAsStream, defaults.AddOriginalDocumentAsStream)
-	addBool("SinglePageSheets", opts.SinglePageSheets, defaults.SinglePageSheets)
-	addBool("UseLosslessCompression", opts.LosslessImageCompression, defaults.LosslessImageCompression)
-	addBool("ReduceImageResolution", opts.ReduceImageResolution, defaults.ReduceImageResolution)
-	addBool("PDFUACompliance", opts.PDFUniversalAccess, defaults.PDFUniversalAccess)
-	addBool("UseTaggedPDF", opts.TaggedPdf || opts.PDFUniversalAccess, defaults.TaggedPdf)
-	addBool("EmbedStandardFonts", opts.EmbedStandardFonts, defaults.EmbedStandardFonts)
-	addBool("FirstPageOnLeft", opts.FirstPageOnLeft, defaults.FirstPageOnLeft)
-	addBool("ResizeWindowToInitialPage", opts.ResizeWindowToInitialPage, defaults.ResizeWindowToInitialPage)
-	addBool("CenterWindow", opts.CenterWindow, defaults.CenterWindow)
-	addBool("OpenInFullScreenMode", opts.OpenInFullScreenMode, defaults.OpenInFullScreenMode)
-	addBool("DisplayPDFDocumentTitle", opts.DisplayPDFDocumentTitle, defaults.DisplayPDFDocumentTitle)
-	addBool("HideViewerMenubar", opts.HideViewerMenubar, defaults.HideViewerMenubar)
-	addBool("HideViewerToolbar", opts.HideViewerToolbar, defaults.HideViewerToolbar)
-	addBool("HideViewerWindowControls", opts.HideViewerWindowControls, defaults.HideViewerWindowControls)
-	addBool("UseTransitionEffects", opts.UseTransitionEffects, defaults.UseTransitionEffects)
+	addBool("ExportFormFields", opts.ExportFormFields)
+	addBool("AllowDuplicateFieldNames", opts.AllowDuplicateFieldNames)
+	addBool("ExportBookmarks", opts.ExportBookmarks)
+	addBool("ExportBookmarksToPDFDestination", opts.ExportBookmarksToPdfDestination)
+	addBool("ExportPlaceholders", opts.ExportPlaceholders)
+	addBool("ExportNotes", opts.ExportNotes)
+	addBool("ExportNotesPages", opts.ExportNotesPages)
+	addBool("ExportOnlyNotesPages", opts.ExportOnlyNotesPages)
+	addBool("ExportNotesInMargin", opts.ExportNotesInMargin)
+	addBool("ConvertOOoTargetToPDFTarget", opts.ConvertOooTargetToPdfTarget)
+	addBool("ExportLinksRelativeFsys", opts.ExportLinksRelativeFsys)
+	addBool("ExportHiddenSlides", opts.ExportHiddenSlides)
+	addBool("IsSkipEmptyPages", opts.SkipEmptyPages)
+	addBool("IsAddStream", opts.AddOriginalDocumentAsStream)
+	addBool("SinglePageSheets", opts.SinglePageSheets)
+	addBool("UseLosslessCompression", opts.LosslessImageCompression)
+	addBool("ReduceImageResolution", opts.ReduceImageResolution)
+	addBool("PDFUACompliance", opts.PDFUniversalAccess)
+	addBool("UseTaggedPDF", opts.TaggedPdf || opts.PDFUniversalAccess)
+	addBool("EmbedStandardFonts", opts.EmbedStandardFonts)
+	addBool("FirstPageOnLeft", opts.FirstPageOnLeft)
+	addBool("ResizeWindowToInitialPage", opts.ResizeWindowToInitialPage)
+	addBool("CenterWindow", opts.CenterWindow)
+	addBool("OpenInFullScreenMode", opts.OpenInFullScreenMode)
+	addBool("DisplayPDFDocumentTitle", opts.DisplayPDFDocumentTitle)
+	addBool("HideViewerMenubar", opts.HideViewerMenubar)
+	addBool("HideViewerToolbar", opts.HideViewerToolbar)
+	addBool("HideViewerWindowControls", opts.HideViewerWindowControls)
+	addBool("UseTransitionEffects", opts.UseTransitionEffects)
 
 	// Long properties.
-	addLong("Quality", opts.Quality, defaults.Quality)
-	addLong("MaxImageResolution", opts.MaxImageResolution, defaults.MaxImageResolution)
-	addLong("SelectPdfVersion", opts.PDFVersion, defaults.PDFVersion)
-	addLong("InitialView", opts.InitialView, defaults.InitialView)
-	addLong("InitialPage", opts.InitialPage, defaults.InitialPage)
-	addLong("Magnification", opts.Magnification, defaults.Magnification)
-	addLong("Zoom", opts.Zoom, defaults.Zoom)
-	addLong("PageLayout", opts.PageLayout, defaults.PageLayout)
-	addLong("OpenBookmarkLevels", opts.OpenBookmarkLevels, defaults.OpenBookmarkLevels)
-	addLong("WatermarkFontHeight", opts.NativeWatermarkFontHeight, defaults.NativeWatermarkFontHeight)
+	addLong("Quality", opts.Quality)
+	addLong("MaxImageResolution", opts.MaxImageResolution)
+	addLong("SelectPdfVersion", opts.PDFVersion)
+	addLong("InitialView", opts.InitialView)
+	addLong("InitialPage", opts.InitialPage)
+	addLong("Magnification", opts.Magnification)
+	addLong("Zoom", opts.Zoom)
+	addLong("PageLayout", opts.PageLayout)
+	addLong("OpenBookmarkLevels", opts.OpenBookmarkLevels)
+	// LibreOffice fits the watermark text to the page only when
+	// WatermarkFontHeight is absent, so 0 stays out.
+	if opts.NativeWatermarkFontHeight != 0 {
+		addLong("WatermarkFontHeight", opts.NativeWatermarkFontHeight)
+	}
 	addOptLong("WatermarkColor", opts.NativeWatermarkColor)
 	addOptLong("WatermarkRotateAngle", opts.NativeWatermarkRotateAngle)
-
-	if len(props) == 0 {
-		return ""
-	}
 
 	data, err := json.Marshal(props)
 	if err != nil {

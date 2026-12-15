@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -436,5 +437,45 @@ func TestBehavior_DisplayPDFDocumentTitle(t *testing.T) {
 
 	if bytes.Contains(read(opts), []byte("/DisplayDocTitle true")) {
 		t.Fatal("DisplayPDFDocumentTitle=false still writes /DisplayDocTitle true")
+	}
+}
+
+// TestBehavior_ExportNotes pins that a comment becomes a /Text annotation only
+// with ExportNotes. LibreOffice's export filter exports comments unless told
+// not to.
+func TestBehavior_ExportNotes(t *testing.T) {
+	input := testdataPath(t, "comment.fodt")
+
+	hasText := func(opts lok.Options) bool {
+		return slices.Contains(pdfAnnotationSubtypes(t, convertFixture(t, input, opts)), "Text")
+	}
+
+	if hasText(lok.DefaultOptions()) {
+		t.Fatal("the default export has a /Text annotation")
+	}
+
+	opts := lok.DefaultOptions()
+	opts.ExportNotes = true
+
+	if !hasText(opts) {
+		t.Fatal("ExportNotes=true has no /Text annotation")
+	}
+}
+
+// TestBehavior_SkipEmptyPages pins that the blank page Writer inserts before a
+// section that starts on a right page stays, unless SkipEmptyPages. LibreOffice's
+// export filter skips it unless told not to.
+func TestBehavior_SkipEmptyPages(t *testing.T) {
+	input := testdataPath(t, "odd-page.fodt")
+
+	if got := pdfPageCount(t, convertFixture(t, input, lok.DefaultOptions())); got != 3 {
+		t.Fatalf("the default export has %d pages, want 3", got)
+	}
+
+	opts := lok.DefaultOptions()
+	opts.SkipEmptyPages = true
+
+	if got := pdfPageCount(t, convertFixture(t, input, opts)); got != 2 {
+		t.Fatalf("SkipEmptyPages=true has %d pages, want 2", got)
 	}
 }

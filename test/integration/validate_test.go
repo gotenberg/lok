@@ -131,3 +131,21 @@ func assertPDFACompliant(t *testing.T, path string, profile models.PDFAProfile) 
 		t.Fatalf("PDF %q is not %s compliant: %v", path, profile, violations)
 	}
 }
+
+// pdfAnnotationSubtypes returns the /Subtype of every annotation on the first
+// page.
+func pdfAnnotationSubtypes(t *testing.T, path string) []string {
+	t.Helper()
+
+	annotations, err := openPDF(t, path).ExtractAnnotations(context.Background(), 1)
+	if err != nil {
+		t.Fatalf("reading the annotations of %q: %v", path, err)
+	}
+
+	subtypes := make([]string, 0, len(annotations))
+	for _, a := range annotations {
+		subtypes = append(subtypes, a.Subtype)
+	}
+
+	return subtypes
+}

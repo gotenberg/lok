@@ -20,6 +20,7 @@ func TestDefaultOptions(t *testing.T) {
 		{"ExportBookmarks", opts.ExportBookmarks, true},
 		{"Quality", opts.Quality, 90},
 		{"MaxImageResolution", opts.MaxImageResolution, 300},
+		{"InitialPage", opts.InitialPage, 1},
 		{"Zoom", opts.Zoom, 100},
 		{"UseTransitionEffects", opts.UseTransitionEffects, true},
 		{"DisplayPDFDocumentTitle", opts.DisplayPDFDocumentTitle, true},
@@ -40,10 +41,63 @@ func TestDefaultOptions(t *testing.T) {
 	}
 }
 
-func TestBuildFilterOptions_Empty(t *testing.T) {
-	result := BuildFilterOptions(DefaultOptions())
-	if result != "" {
-		t.Fatalf("expected empty string for defaults, got: %s", result)
+// TestBuildFilterOptions_SendsEveryValue pins that every bool and int reaches
+// LibreOffice, defaults included: its own defaults differ from lok's for
+// ExportNotes and IsSkipEmptyPages.
+func TestBuildFilterOptions_SendsEveryValue(t *testing.T) {
+	props := parseFilterJSON(t, BuildFilterOptions(DefaultOptions()))
+
+	wants := []struct {
+		name  string
+		typ   string
+		value any
+	}{
+		{"ExportFormFields", "boolean", false},
+		{"AllowDuplicateFieldNames", "boolean", false},
+		{"ExportBookmarks", "boolean", true},
+		{"ExportBookmarksToPDFDestination", "boolean", false},
+		{"ExportPlaceholders", "boolean", false},
+		{"ExportNotes", "boolean", false},
+		{"ExportNotesPages", "boolean", false},
+		{"ExportOnlyNotesPages", "boolean", false},
+		{"ExportNotesInMargin", "boolean", false},
+		{"ConvertOOoTargetToPDFTarget", "boolean", false},
+		{"ExportLinksRelativeFsys", "boolean", false},
+		{"ExportHiddenSlides", "boolean", false},
+		{"IsSkipEmptyPages", "boolean", false},
+		{"IsAddStream", "boolean", false},
+		{"SinglePageSheets", "boolean", false},
+		{"UseLosslessCompression", "boolean", false},
+		{"ReduceImageResolution", "boolean", true},
+		{"PDFUACompliance", "boolean", false},
+		{"UseTaggedPDF", "boolean", false},
+		{"EmbedStandardFonts", "boolean", false},
+		{"FirstPageOnLeft", "boolean", false},
+		{"ResizeWindowToInitialPage", "boolean", false},
+		{"CenterWindow", "boolean", false},
+		{"OpenInFullScreenMode", "boolean", false},
+		{"DisplayPDFDocumentTitle", "boolean", true},
+		{"HideViewerMenubar", "boolean", false},
+		{"HideViewerToolbar", "boolean", false},
+		{"HideViewerWindowControls", "boolean", false},
+		{"UseTransitionEffects", "boolean", true},
+		{"Quality", "long", float64(90)},
+		{"MaxImageResolution", "long", float64(300)},
+		{"SelectPdfVersion", "long", float64(0)},
+		{"InitialView", "long", float64(0)},
+		{"InitialPage", "long", float64(1)},
+		{"Magnification", "long", float64(0)},
+		{"Zoom", "long", float64(100)},
+		{"PageLayout", "long", float64(0)},
+		{"OpenBookmarkLevels", "long", float64(-1)},
+	}
+
+	for _, w := range wants {
+		assertProp(t, props, w.name, w.typ, w.value)
+	}
+
+	if len(props) != len(wants) {
+		t.Fatalf("got %d properties, want %d: %v", len(props), len(wants), props)
 	}
 }
 
@@ -55,10 +109,6 @@ func TestBuildFilterOptions_SingleBool(t *testing.T) {
 	props := parseFilterJSON(t, result)
 
 	assertProp(t, props, "ExportNotes", "boolean", true)
-
-	if len(props) != 1 {
-		t.Fatalf("expected 1 property, got %d: %s", len(props), result)
-	}
 }
 
 func TestBuildFilterOptions_PageRanges(t *testing.T) {
@@ -362,33 +412,6 @@ func TestBuildFilterOptions_AllOptions(t *testing.T) {
 	}
 }
 
-func TestBuildFilterOptions_OmitsDefaults(t *testing.T) {
-	opts := DefaultOptions()
-	// Set a single non-default value.
-	opts.ExportNotes = true
-
-	result := BuildFilterOptions(opts)
-	props := parseFilterJSON(t, result)
-
-	// Default values must not appear.
-	defaultKeys := []string{
-		"ExportFormFields", "ExportBookmarks", "Quality",
-		"MaxImageResolution", "Zoom", "UseTransitionEffects",
-		"OpenBookmarkLevels",
-	}
-
-	for _, key := range defaultKeys {
-		if _, ok := props[key]; ok {
-			t.Errorf("default field %q should not be in filter options", key)
-		}
-	}
-
-	// Only the changed field should be present.
-	if len(props) != 1 {
-		t.Fatalf("expected 1 property, got %d: %s", len(props), result)
-	}
-}
-
 // parseFilterJSON unmarshals the filter options JSON string into a map.
 func parseFilterJSON(t *testing.T, s string) map[string]map[string]any {
 	t.Helper()
@@ -632,19 +655,6 @@ func extractParameter(options, name string) string {
 	}
 
 	return options[:idx]
-}
-
-// TestBuildFilterOptions_DisplayPDFDocumentTitle pins that only false reaches
-// LibreOffice, whose default is true.
-func TestBuildFilterOptions_DisplayPDFDocumentTitle(t *testing.T) {
-	if result := BuildFilterOptions(DefaultOptions()); result != "" {
-		t.Fatalf("defaults produced filter options: %s", result)
-	}
-
-	opts := DefaultOptions()
-	opts.DisplayPDFDocumentTitle = false
-
-	assertProp(t, parseFilterJSON(t, BuildFilterOptions(opts)), "DisplayPDFDocumentTitle", "boolean", false)
 }
 
 // TestLoadParameter mirrors where LibreOfficeKit's extractParameter looks
