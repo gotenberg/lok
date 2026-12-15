@@ -159,11 +159,11 @@ type longRunningResponse struct {
 	HiddenSlides []int    `json:"hiddenSlides"`
 }
 
+// TestCLI_LongRunningPageCount pins a countPages request: no outputPath, and
+// the page fields of the response.
 func TestCLI_LongRunningPageCount(t *testing.T) {
-	dir := t.TempDir()
-
 	cmd := exec.Command(cliBinary(t), "--long-running")
-	cmd.Stdin = strings.NewReader(`{"inputPath":"` + testdataPath(t, "hidden-slides.fodp") + `","outputPath":"` + filepath.Join(dir, "out.pdf") + `"}` + "\n")
+	cmd.Stdin = strings.NewReader(`{"inputPath":"` + testdataPath(t, "hidden-slides.fodp") + `","countPages":true}` + "\n")
 
 	out, err := cmd.Output()
 	if err != nil {

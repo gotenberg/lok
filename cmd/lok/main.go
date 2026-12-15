@@ -272,6 +272,9 @@ func runOnce(opts *cliOptions) int {
 type longRunningRequest struct {
 	InputPath  string `json:"inputPath"`
 	OutputPath string `json:"outputPath"`
+	// CountPages answers with pageCount and hiddenSlides without exporting:
+	// outputPath is then not needed. See [lok.CountPages].
+	CountPages bool `json:"countPages,omitempty"`
 
 	// All Options fields are optional overrides.
 	Password                        *string `json:"password,omitempty"` //nolint:gosec // document open password, not a credential
@@ -428,11 +431,17 @@ func processRequest(office *lok.Office, line []byte) (resp longRunningResponse) 
 		return longRunningResponse{Code: codeInvalidRequest, Error: fmt.Sprintf("invalid JSON: %v", err)}
 	}
 
-	if req.InputPath == "" || req.OutputPath == "" {
-		return longRunningResponse{Code: codeInvalidRequest, Error: "inputPath and outputPath are required"}
+	if req.InputPath == "" || (req.OutputPath == "" && !req.CountPages) {
+		return longRunningResponse{Code: codeInvalidRequest, Error: "inputPath is required, and outputPath unless countPages is true"}
 	}
 
-	report, err := lok.Convert(office, req.InputPath, req.OutputPath, buildOptsFromRequest(req))
+	var report lok.Report
+	var err error
+	if req.CountPages {
+		report, err = lok.CountPages(office, req.InputPath, buildOptsFromRequest(req))
+	} else {
+		report, err = lok.Convert(office, req.InputPath, req.OutputPath, buildOptsFromRequest(req))
+	}
 
 	// Trim caches after each conversion attempt, matching single-shot mode.
 	office.TrimMemory(0)

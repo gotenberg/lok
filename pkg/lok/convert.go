@@ -27,15 +27,60 @@ import (
 // default: the Writer text filter would read the CSV token as an encoding name.
 //
 // The returned [Report] lists the font families the document asks for that
-// LibreOffice drew with another font.
+// LibreOffice drew with another font, and the pages [Options.PageRanges]
+// numbers.
 func Convert(office *Office, inputPath, outputPath string, opts Options) (Report, error) {
-	if err := ValidateLocale(opts.Locale); err != nil {
+	doc, done, err := open(office, inputPath, opts)
+	if err != nil {
 		return Report{}, err
+	}
+
+	defer done()
+
+	filterOptions := BuildFilterOptions(opts)
+
+	fontsMissing, err := office.exportTrackingFonts(func() error {
+		return doc.SaveAs(outputPath, "pdf", filterOptions)
+	})
+	if err != nil {
+		return Report{}, err
+	}
+
+	report := pageReport(doc, opts)
+	report.FontsMissing = fontsMissing
+
+	return report, nil
+}
+
+// CountPages loads and prepares a document as [Convert] does, and returns the
+// [Report.PageCount] and [Report.HiddenSlides] an export would report,
+// without exporting it. A caller can then split a long document into several
+// exports, each with its own [Options.PageRanges], so that LibreOffice holds
+// the pictures of one part at a time.
+func CountPages(office *Office, inputPath string, opts Options) (Report, error) {
+	doc, done, err := open(office, inputPath, opts)
+	if err != nil {
+		return Report{}, err
+	}
+
+	defer done()
+
+	return pageReport(doc, opts), nil
+}
+
+// open loads a document with the load options and password of opts, then
+// prepares it through a Basic macro. The caller calls done when it no longer
+// needs the document.
+func open(office *Office, inputPath string, opts Options) (doc *Document, done func(), err error) {
+	if err := ValidateLocale(opts.Locale); err != nil {
+		return nil, nil, err
 	}
 
 	if opts.FilterOptions == "" && strings.EqualFold(filepath.Ext(inputPath), ".csv") {
 		opts.FilterOptions = DefaultCSVFilterOptions
 	}
+
+	removeCopy := func() {}
 
 	// SinglePageSheets starts each sheet's single page at the workbook's saved
 	// scroll position, truncating everything above and to the left of it. Load
@@ -44,17 +89,21 @@ func Convert(office *Office, inputPath, outputPath string, opts Options) (Report
 	if opts.SinglePageSheets {
 		sanitized := resetCalcScrollPosition(inputPath)
 		if sanitized != inputPath {
-			defer func() { _ = os.Remove(sanitized) }()
+			removeCopy = func() { _ = os.Remove(sanitized) }
 			inputPath = sanitized
 		}
 	}
 
-	doc, err := office.LoadDocumentWithPassword(inputPath, BuildLoadOptions(opts), opts.Password)
+	doc, err = office.LoadDocumentWithPassword(inputPath, BuildLoadOptions(opts), opts.Password)
 	if err != nil {
-		return Report{}, err
+		removeCopy()
+		return nil, nil, err
 	}
 
-	defer doc.Close()
+	done = func() {
+		doc.Close()
+		removeCopy()
+	}
 
 	// The macro always runs: hiding tracked changes is the default.
 	g := resolveGeometry(opts)
@@ -67,21 +116,19 @@ func Convert(office *Office, inputPath, outputPath string, opts Options) (Report
 		showChanges:       opts.ShowTrackedChanges,
 	})
 	if err != nil {
-		return Report{}, err
+		done()
+		return nil, nil, err
 	}
 
-	filterOptions := BuildFilterOptions(opts)
+	return doc, done, nil
+}
 
-	fontsMissing, err := office.exportTrackingFonts(func() error {
-		return doc.SaveAs(outputPath, "pdf", filterOptions)
-	})
-	if err != nil {
-		return Report{}, err
-	}
+// pageReport fills the page fields of a [Report]. LibreOfficeKit's count is
+// the export's once the document is prepared: the page setup the macro
+// applies may change it.
+func pageReport(doc *Document, opts Options) Report {
+	var report Report
 
-	report := Report{FontsMissing: fontsMissing}
-
-	// Read after the export, which has laid the whole document out.
 	count, hidden := doc.pages()
 	switch doc.Type() {
 	case SpreadsheetDocument:
@@ -96,7 +143,7 @@ func Convert(office *Office, inputPath, outputPath string, opts Options) (Report
 		report.HiddenSlides = hidden
 	}
 
-	return report, nil
+	return report
 }
 
 // Report describes what LibreOffice noticed while converting a document.

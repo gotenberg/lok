@@ -5,6 +5,7 @@ package integration
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -480,21 +481,25 @@ func TestBehavior_SkipEmptyPages(t *testing.T) {
 	}
 }
 
-// TestConvert_PageCount pins the pages [lok.Report] says PageRanges numbers:
-// LibreOfficeKit's part count, read after the export, but for a spreadsheet,
-// whose parts are sheets, and a text document exported with SkipEmptyPages,
-// whose numbering leaves the blank pages out.
+// TestConvert_PageCount pins the pages [lok.Report] says PageRanges numbers,
+// from [lok.Convert] and [lok.CountPages] alike: LibreOfficeKit's part count
+// once the page setup applies, but for a spreadsheet, whose parts are sheets,
+// and a text document exported with SkipEmptyPages, whose numbering leaves
+// the blank pages out.
 func TestConvert_PageCount(t *testing.T) {
 	tests := []struct {
 		name       string
 		input      string
-		skip       bool
+		mutate     func(*lok.Options)
 		wantCount  int
 		wantHidden []int
+		// wantPDF is the page count of the PDF, when every numbered page
+		// reaches it.
+		wantPDF int
 	}{
-		{name: "text", input: "document.docx", wantCount: 5},
-		{name: "text with an inserted blank page", input: "odd-page.fodt", wantCount: 3},
-		{name: "text with SkipEmptyPages", input: "odd-page.fodt", skip: true, wantCount: 0},
+		{name: "text", input: "document.docx", wantCount: 5, wantPDF: 5},
+		{name: "text with an inserted blank page", input: "odd-page.fodt", wantCount: 3, wantPDF: 3},
+		{name: "text with SkipEmptyPages", input: "odd-page.fodt", mutate: func(o *lok.Options) { o.SkipEmptyPages = true }, wantCount: 0},
 		{name: "presentation with hidden slides", input: "hidden-slides.fodp", wantCount: 4, wantHidden: []int{2, 4}},
 		{name: "spreadsheet", input: "spreadsheet.xlsx", wantCount: 0},
 	}
@@ -502,15 +507,33 @@ func TestConvert_PageCount(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			opts := lok.DefaultOptions()
-			opts.SkipEmptyPages = tt.skip
+			if tt.mutate != nil {
+				tt.mutate(&opts)
+			}
 
-			report, err := lok.Convert(sharedOffice, testdataPath(t, tt.input), filepath.Join(t.TempDir(), "out.pdf"), opts)
+			input := testdataPath(t, tt.input)
+			out := filepath.Join(t.TempDir(), "out.pdf")
+
+			converted, err := lok.Convert(sharedOffice, input, out, opts)
 			if err != nil {
 				t.Fatalf("Convert failed: %v", err)
 			}
 
-			if report.PageCount != tt.wantCount || !slices.Equal(report.HiddenSlides, tt.wantHidden) {
-				t.Fatalf("PageCount = %d, HiddenSlides = %v, want %d and %v", report.PageCount, report.HiddenSlides, tt.wantCount, tt.wantHidden)
+			counted, err := lok.CountPages(sharedOffice, input, opts)
+			if err != nil {
+				t.Fatalf("CountPages failed: %v", err)
+			}
+
+			for name, report := range map[string]lok.Report{"Convert": converted, "CountPages": counted} {
+				if report.PageCount != tt.wantCount || !slices.Equal(report.HiddenSlides, tt.wantHidden) {
+					t.Errorf("%s: PageCount = %d, HiddenSlides = %v, want %d and %v", name, report.PageCount, report.HiddenSlides, tt.wantCount, tt.wantHidden)
+				}
+			}
+
+			if tt.wantPDF > 0 {
+				if got := pdfPageCount(t, out); got != tt.wantPDF {
+					t.Errorf("the PDF has %d pages, want %d", got, tt.wantPDF)
+				}
 			}
 		})
 	}
@@ -525,5 +548,40 @@ func TestBehavior_HiddenSlidesOnly(t *testing.T) {
 	_, err := lok.Convert(sharedOffice, testdataPath(t, "hidden-slides.fodp"), filepath.Join(t.TempDir(), "out.pdf"), opts)
 	if !errors.Is(err, lok.ErrSaveFailed) {
 		t.Fatalf("Convert err = %v, want %v", err, lok.ErrSaveFailed)
+	}
+}
+
+// TestCountPages_FollowsPageSetup pins that [lok.CountPages] counts the pages
+// once the page setup applies, as the export lays them out.
+func TestCountPages_FollowsPageSetup(t *testing.T) {
+	var body strings.Builder
+	for i := range 300 {
+		fmt.Fprintf(&body, "<text:p>Paragraph %d flows from page to page, so the page setup decides how many pages there are.</text:p>", i)
+	}
+
+	input := writeFixture(t, "flowing.fodt", `<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">
+  <office:body><office:text>`+body.String()+`</office:text></office:body>
+</office:document>`)
+
+	counts := make(map[bool]int)
+	for _, landscape := range []bool{false, true} {
+		opts := lok.DefaultOptions()
+		opts.Landscape = landscape
+
+		report, err := lok.CountPages(sharedOffice, input, opts)
+		if err != nil {
+			t.Fatalf("CountPages failed: %v", err)
+		}
+
+		if got := pdfPageCount(t, convertFixture(t, input, opts)); report.PageCount != got {
+			t.Errorf("landscape %v: PageCount = %d, the PDF has %d pages", landscape, report.PageCount, got)
+		}
+
+		counts[landscape] = report.PageCount
+	}
+
+	if counts[false] == counts[true] {
+		t.Fatalf("portrait and landscape both count %d pages, so this test proves nothing", counts[false])
 	}
 }
