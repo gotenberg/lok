@@ -78,6 +78,8 @@ A successful response lists in `fontsMissing` the font families the document ask
 { "success": true, "fontsMissing": ["Minion Pro"] }
 ```
 
+`pageCount` is the number of pages `pageRanges` numbers: the pages of a text document, or the slides or drawing pages, hidden slides included. It is left out for a spreadsheet, and for a text document exported with `skipEmptyPages`, which numbers only the pages it keeps. `hiddenSlides` lists the 1-based numbers of a presentation's hidden slides: the export leaves them out unless `exportHiddenSlides`, and fails when `pageRanges` selects only hidden slides. A caller can split a long document into several exports with them.
+
 A failed request also carries a `code`, so you can branch on it without parsing `error`: `invalid_request`, `invalid_password` (LibreOffice rejected the password given for an encrypted document), `load_failed`, `save_failed`, `office_destroyed`, `panic` or `unknown`.
 
 ```json
@@ -129,7 +131,7 @@ if len(report.FontsMissing) > 0 {
 }
 ```
 
-`Options` configures the export: page orientation and paper size, page ranges, PDF/A conformance, image quality, watermark, and viewer preferences. `DefaultOptions` matches LibreOffice's own defaults.
+`Options` configures the export: page orientation and paper size, page ranges, PDF/A conformance, image quality, watermark, and viewer preferences. `DefaultOptions` follows LibreOffice's own defaults, but leaves comments and the blank pages Writer inserts as they are (`ExportNotes` and `SkipEmptyPages` off). `BuildFilterOptions` sends every option, so LibreOffice's defaults never apply.
 
 `Locale` takes a BCP 47 language tag such as `en-AU` or `de-DE` and formats the document's locale-dependent content with it: built-in date, number and currency formats, date fields, and the fallback paper size of a document that sets none. Empty follows the system locale, as `soffice` does. LibreOfficeKit applies a language to the whole process and keeps it, so lok puts the system locale back before a load without one; that costs one empty spreadsheet load, only after a load that set a language.
 

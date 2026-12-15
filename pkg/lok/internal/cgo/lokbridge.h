@@ -54,5 +54,8 @@ int lok_bridge_document_save_as(
     LoKitDocument* pDoc, const char* pURL,
     const char* pFormat, const char* pFilterOptions);
 int lok_bridge_document_get_type(LoKitDocument* pDoc);
+int lok_bridge_document_get_parts(LoKitDocument* pDoc);
+// The caller frees the returned string with free().
+char* lok_bridge_document_get_part_info(LoKitDocument* pDoc, int nPart);
 
 #endif // LOK_BRIDGE_H

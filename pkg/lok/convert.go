@@ -79,7 +79,24 @@ func Convert(office *Office, inputPath, outputPath string, opts Options) (Report
 		return Report{}, err
 	}
 
-	return Report{FontsMissing: fontsMissing}, nil
+	report := Report{FontsMissing: fontsMissing}
+
+	// Read after the export, which has laid the whole document out.
+	count, hidden := doc.pages()
+	switch doc.Type() {
+	case SpreadsheetDocument:
+	case TextDocument:
+		// With SkipEmptyPages, the export numbers only the pages it keeps,
+		// and LibreOfficeKit counts the blank ones it leaves out.
+		if !opts.SkipEmptyPages {
+			report.PageCount = count
+		}
+	case PresentationDocument, DrawingDocument:
+		report.PageCount = count
+		report.HiddenSlides = hidden
+	}
+
+	return report, nil
 }
 
 // Report describes what LibreOffice noticed while converting a document.
@@ -90,4 +107,17 @@ type Report struct {
 	// Calibri, is not listed: the layout stays the same. An entry may be a
 	// ";"-separated list when the document names one, such as "Batang;바탕".
 	FontsMissing []string
+
+	// PageCount is the number of pages [Options.PageRanges] numbers: the
+	// pages of a text document, or the slides or drawing pages, hidden slides
+	// included. It is 0 when LibreOffice does not tell it: for a spreadsheet,
+	// and for a text document exported with [Options.SkipEmptyPages], which
+	// numbers only the pages it keeps.
+	PageCount int
+
+	// HiddenSlides lists, in order, the 1-based numbers of the hidden slides
+	// of a presentation. The export leaves them out unless
+	// [Options.ExportHiddenSlides], and fails when [Options.PageRanges]
+	// selects only hidden slides.
+	HiddenSlides []int
 }

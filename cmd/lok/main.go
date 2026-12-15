@@ -341,6 +341,10 @@ type longRunningResponse struct {
 	// FontsMissing lists the font families LibreOffice drew with another
 	// font. See [lok.Report].
 	FontsMissing []string `json:"fontsMissing,omitempty"`
+	// PageCount and HiddenSlides describe the pages PageRanges numbers. See
+	// [lok.Report].
+	PageCount    int   `json:"pageCount,omitempty"`
+	HiddenSlides []int `json:"hiddenSlides,omitempty"`
 }
 
 // Failure codes of a long-running response.
@@ -437,7 +441,12 @@ func processRequest(office *lok.Office, line []byte) (resp longRunningResponse) 
 		return failure(err)
 	}
 
-	return longRunningResponse{Success: true, FontsMissing: report.FontsMissing}
+	return longRunningResponse{
+		Success:      true,
+		FontsMissing: report.FontsMissing,
+		PageCount:    report.PageCount,
+		HiddenSlides: report.HiddenSlides,
+	}
 }
 
 func buildOptsFromRequest(req longRunningRequest) lok.Options {

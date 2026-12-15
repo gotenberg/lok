@@ -308,3 +308,13 @@ int lok_bridge_document_get_type(LoKitDocument* pDoc) {
     if (!pDoc) return -1;
     return pDoc->pClass->getDocumentType(pDoc);
 }
+
+int lok_bridge_document_get_parts(LoKitDocument* pDoc) {
+    if (!pDoc) return -1;
+    return pDoc->pClass->getParts(pDoc);
+}
+
+char* lok_bridge_document_get_part_info(LoKitDocument* pDoc, int nPart) {
+    if (!pDoc || !LIBREOFFICEKIT_DOCUMENT_HAS(pDoc, getPartInfo)) return NULL;
+    return pDoc->pClass->getPartInfo(pDoc, nPart);
+}

@@ -194,3 +194,21 @@ func (d *Document) SaveAs(path, format, filterOptions string) error {
 func (d *Document) GetType() int {
 	return int(C.lok_bridge_document_get_type(d.handle))
 }
+
+// GetParts returns LOK's part count: pages for a text document, slides or
+// pages for a presentation or drawing, sheets for a spreadsheet.
+func (d *Document) GetParts() int {
+	return int(C.lok_bridge_document_get_parts(d.handle))
+}
+
+// GetPartInfo returns LOK's JSON description of the 0-based part, such as
+// {"visible": "0", ...} for a hidden slide, or "" when LibreOffice has none.
+func (d *Document) GetPartInfo(part int) string {
+	info := C.lok_bridge_document_get_part_info(d.handle, C.int(part))
+	if info == nil {
+		return ""
+	}
+	defer C.free(unsafe.Pointer(info))
+
+	return C.GoString(info)
+}

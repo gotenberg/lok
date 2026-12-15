@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -154,4 +155,27 @@ type longRunningResponse struct {
 	Code         string   `json:"code"`
 	Error        string   `json:"error"`
 	FontsMissing []string `json:"fontsMissing"`
+	PageCount    int      `json:"pageCount"`
+	HiddenSlides []int    `json:"hiddenSlides"`
+}
+
+func TestCLI_LongRunningPageCount(t *testing.T) {
+	dir := t.TempDir()
+
+	cmd := exec.Command(cliBinary(t), "--long-running")
+	cmd.Stdin = strings.NewReader(`{"inputPath":"` + testdataPath(t, "hidden-slides.fodp") + `","outputPath":"` + filepath.Join(dir, "out.pdf") + `"}` + "\n")
+
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("lok --long-running failed: %v: %s", err, out)
+	}
+
+	var resp longRunningResponse
+	if err := json.Unmarshal(out, &resp); err != nil {
+		t.Fatalf("response %q is not JSON: %v", out, err)
+	}
+
+	if !resp.Success || resp.PageCount != 4 || !slices.Equal(resp.HiddenSlides, []int{2, 4}) {
+		t.Fatalf("response = %+v, want success with pageCount 4 and hiddenSlides [2 4]", resp)
+	}
 }

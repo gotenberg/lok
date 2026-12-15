@@ -479,3 +479,51 @@ func TestBehavior_SkipEmptyPages(t *testing.T) {
 		t.Fatalf("SkipEmptyPages=true has %d pages, want 2", got)
 	}
 }
+
+// TestConvert_PageCount pins the pages [lok.Report] says PageRanges numbers:
+// LibreOfficeKit's part count, read after the export, but for a spreadsheet,
+// whose parts are sheets, and a text document exported with SkipEmptyPages,
+// whose numbering leaves the blank pages out.
+func TestConvert_PageCount(t *testing.T) {
+	tests := []struct {
+		name       string
+		input      string
+		skip       bool
+		wantCount  int
+		wantHidden []int
+	}{
+		{name: "text", input: "document.docx", wantCount: 5},
+		{name: "text with an inserted blank page", input: "odd-page.fodt", wantCount: 3},
+		{name: "text with SkipEmptyPages", input: "odd-page.fodt", skip: true, wantCount: 0},
+		{name: "presentation with hidden slides", input: "hidden-slides.fodp", wantCount: 4, wantHidden: []int{2, 4}},
+		{name: "spreadsheet", input: "spreadsheet.xlsx", wantCount: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := lok.DefaultOptions()
+			opts.SkipEmptyPages = tt.skip
+
+			report, err := lok.Convert(sharedOffice, testdataPath(t, tt.input), filepath.Join(t.TempDir(), "out.pdf"), opts)
+			if err != nil {
+				t.Fatalf("Convert failed: %v", err)
+			}
+
+			if report.PageCount != tt.wantCount || !slices.Equal(report.HiddenSlides, tt.wantHidden) {
+				t.Fatalf("PageCount = %d, HiddenSlides = %v, want %d and %v", report.PageCount, report.HiddenSlides, tt.wantCount, tt.wantHidden)
+			}
+		})
+	}
+}
+
+// TestBehavior_HiddenSlidesOnly pins that a PageRanges selecting only hidden
+// slides fails, which is why [lok.Report] lists them.
+func TestBehavior_HiddenSlidesOnly(t *testing.T) {
+	opts := lok.DefaultOptions()
+	opts.PageRanges = "2"
+
+	_, err := lok.Convert(sharedOffice, testdataPath(t, "hidden-slides.fodp"), filepath.Join(t.TempDir(), "out.pdf"), opts)
+	if !errors.Is(err, lok.ErrSaveFailed) {
+		t.Fatalf("Convert err = %v, want %v", err, lok.ErrSaveFailed)
+	}
+}

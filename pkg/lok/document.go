@@ -1,6 +1,7 @@
 package lok
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/gotenberg/lok/pkg/lok/internal/cgo"
@@ -82,6 +83,42 @@ func (d *Document) Type() DocumentType {
 	}
 
 	return DocumentType(d.internal.GetType())
+}
+
+// pages returns the part count of the loaded document, pages for a text
+// document, slides or drawing pages otherwise, sheets for a spreadsheet, and
+// the 1-based numbers of its hidden slides. It returns 0 and nil for a closed
+// document.
+func (d *Document) pages() (count int, hidden []int) {
+	d.office.mu.Lock()
+	defer d.office.mu.Unlock()
+
+	if d.closed || d.office.closed {
+		return 0, nil
+	}
+
+	count = max(d.internal.GetParts(), 0)
+
+	if DocumentType(d.internal.GetType()) != PresentationDocument {
+		return count, nil
+	}
+
+	for part := range count {
+		var info struct {
+			Visible any `json:"visible"`
+		}
+
+		// A part LibreOffice does not describe counts as visible.
+		if json.Unmarshal([]byte(d.internal.GetPartInfo(part)), &info) != nil {
+			continue
+		}
+
+		if fmt.Sprint(info.Visible) == "0" || info.Visible == false {
+			hidden = append(hidden, part+1)
+		}
+	}
+
+	return count, hidden
 }
 
 // IsClosed reports whether the document has been destroyed.
