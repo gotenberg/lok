@@ -58,8 +58,11 @@ Sub Prepare
     End If
     &apos; Setting ShowChanges to False does not reach the PDF export, so accept
     &apos; the changes instead: the export then matches the hidden-changes view.
+    &apos; Convert loads the document read-only, which disables the command, so
+    &apos; switch it to editing first.
     If hideChanges And HasUnoInterfaces(oDoc, &quot;com.sun.star.text.XTextDocument&quot;) Then
       oDisp = createUnoService(&quot;com.sun.star.frame.DispatchHelper&quot;)
+      If oDoc.isReadonly() Then oDisp.executeDispatch(oDoc.getCurrentController().getFrame(), &quot;.uno:EditDoc&quot;, &quot;&quot;, 0, Array())
       oDisp.executeDispatch(oDoc.getCurrentController().getFrame(), &quot;.uno:AcceptAllTrackedChanges&quot;, &quot;&quot;, 0, Array())
     End If
     If doIdx Then

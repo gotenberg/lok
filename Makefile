@@ -44,7 +44,7 @@ test-unit: ## Run unit tests in Docker
 
 .PHONY: test-integration
 test-integration: ## Run integration tests in Docker
-	docker run --rm -v "$(CURDIR)":/src -e GODEBUG=asyncpreemptoff=1 $(DOCKER_IMAGE) go test -tags integration -count=1 -v ./...
+	docker run --rm -v "$(CURDIR)":/src --user 1000:1000 -e HOME=/tmp -e GOCACHE=/tmp/go-build -e GOPATH=/tmp/go -e GODEBUG=asyncpreemptoff=1 $(DOCKER_IMAGE) go test -tags integration -count=1 -v ./...
 
 # go install golang.org/x/tools/cmd/godoc@latest
 .PHONY: godoc

@@ -94,14 +94,18 @@ func open(office *Office, inputPath string, opts Options) (doc *Document, done f
 		}
 	}
 
+	restoreMode := withoutWritePermission(inputPath)
+
 	doc, err = office.LoadDocumentWithPassword(inputPath, BuildLoadOptions(opts), opts.Password)
 	if err != nil {
+		restoreMode()
 		removeCopy()
 		return nil, nil, err
 	}
 
 	done = func() {
 		doc.Close()
+		restoreMode()
 		removeCopy()
 	}
 
@@ -167,4 +171,33 @@ type Report struct {
 	// [Options.ExportHiddenSlides], and fails when [Options.PageRanges]
 	// selects only hidden slides.
 	HiddenSlides []int
+}
+
+// withoutWritePermission removes the write permission of the file at path and
+// returns the function that gives it back. LibreOfficeKit's load options have
+// no ReadOnly property: LibreOffice opens a file it cannot write read-only, as
+// soffice --convert-to does, and a document it opens for editing can export
+// wrongly. Writer leaves the clip of a table row active after a content
+// control's form field, hiding the text of the rows below it.
+// See https://github.com/gotenberg/gotenberg/issues/1770.
+//
+// It changes nothing when the file has no write permission or cannot be
+// changed; the load then goes on with the file as it is. Write permission does
+// not bind root, which LibreOffice still opens the file for editing as.
+func withoutWritePermission(path string) (restore func()) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return func() {}
+	}
+
+	mode := info.Mode().Perm()
+	if mode&0o222 == 0 {
+		return func() {}
+	}
+
+	if err := os.Chmod(path, mode&^0o222); err != nil {
+		return func() {}
+	}
+
+	return func() { _ = os.Chmod(path, mode) }
 }
