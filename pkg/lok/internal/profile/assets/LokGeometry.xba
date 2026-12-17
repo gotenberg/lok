@@ -59,11 +59,14 @@ Sub Prepare
     &apos; Setting ShowChanges to False does not reach the PDF export, so accept
     &apos; the changes instead: the export then matches the hidden-changes view.
     &apos; Convert loads the document read-only, which disables the command, so
-    &apos; switch it to editing first.
+    &apos; switch it to editing first, and only when there are changes to accept:
+    &apos; an editable document can lay out wrongly (gotenberg/gotenberg#1770).
     If hideChanges And HasUnoInterfaces(oDoc, &quot;com.sun.star.text.XTextDocument&quot;) Then
-      oDisp = createUnoService(&quot;com.sun.star.frame.DispatchHelper&quot;)
-      If oDoc.isReadonly() Then oDisp.executeDispatch(oDoc.getCurrentController().getFrame(), &quot;.uno:EditDoc&quot;, &quot;&quot;, 0, Array())
-      oDisp.executeDispatch(oDoc.getCurrentController().getFrame(), &quot;.uno:AcceptAllTrackedChanges&quot;, &quot;&quot;, 0, Array())
+      If oDoc.getRedlines().hasElements() Then
+        oDisp = createUnoService(&quot;com.sun.star.frame.DispatchHelper&quot;)
+        If oDoc.isReadonly() Then oDisp.executeDispatch(oDoc.getCurrentController().getFrame(), &quot;.uno:EditDoc&quot;, &quot;&quot;, 0, Array())
+        oDisp.executeDispatch(oDoc.getCurrentController().getFrame(), &quot;.uno:AcceptAllTrackedChanges&quot;, &quot;&quot;, 0, Array())
+      End If
     End If
     If doIdx Then
       If HasUnoInterfaces(oDoc, &quot;com.sun.star.util.XRefreshable&quot;) Then oDoc.refresh()

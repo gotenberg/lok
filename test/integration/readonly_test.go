@@ -59,9 +59,12 @@ func TestConvert_ContentControlKeepsTheRowsBelow(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Gotenberg updates the indexes by default, and the refresh lays the
+	// document out again: in an editable document, wrongly.
 	withForms := lok.DefaultOptions()
 	withForms.ExportFormFields = true
-	withoutForms := lok.DefaultOptions()
+	withForms.UpdateIndexes = true
+	withoutForms := withForms
 	withoutForms.ExportFormFields = false
 
 	// Without form fields, the content control's text is page text too:
