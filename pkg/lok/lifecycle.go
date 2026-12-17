@@ -14,9 +14,12 @@ import (
 // conversion; [Lifecycle] mitigates this by calling [Office.TrimMemory] on a
 // configurable schedule.
 //
-// TrimMemory target values:
-//   - 0: gentle trim, releases per-document caches.
-//   - 2000: aggressive trim, joins threads and releases VCL caches.
+// LibreOffice reads the TrimMemory target by thresholds:
+//   - under 1000: nothing.
+//   - 1000 and above: drops the VCL caches.
+//   - above 1000: also calls malloc_trim, which hands the memory freed by
+//     earlier conversions back to the system.
+//   - above 2000: also joins its threads, which restart on demand.
 //
 // trimMemory is available since LibreOffice 7.6. On older versions it is a
 // no-op.
@@ -39,12 +42,14 @@ type LifecycleConfig struct {
 	// LibreOffice settings and caches are isolated to this directory.
 	ProfilePath string
 
-	// TrimInterval controls how often an aggressive trim (target 2000) is
-	// performed, expressed as a number of conversions. Defaults to 10.
+	// TrimInterval controls how often a trim at target 2000, which drops the
+	// VCL caches and calls malloc_trim, is performed, expressed as a number of
+	// conversions. Defaults to 10.
 	TrimInterval int
 
 	// GentleTrimEvery enables a gentle trim (target 0) after every conversion.
-	// Defaults to true.
+	// Defaults to true. LibreOffice releases nothing at target 0: lower
+	// TrimInterval to 1 to release memory after every conversion.
 	GentleTrimEvery *bool
 }
 

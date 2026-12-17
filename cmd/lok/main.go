@@ -17,6 +17,16 @@ import (
 	"github.com/gotenberg/lok/pkg/lok"
 )
 
+// trimTarget is the trimMemory target long-running mode asks for after each
+// request. LibreOffice ignores a target under 1000. From 1000 on it drops the
+// VCL caches (vcl/source/app/lok.cxx, vcl::lok::trimMemory), and above 1000 it
+// also calls malloc_trim(0), which hands the memory glibc kept after a free
+// back to the system (desktop/source/lib/init.cxx, lo_trimMemory). Without
+// malloc_trim, the memory a part of a long document freed stays in the heap,
+// and the next parts pile on it. Above 2000 it also joins its threads, which
+// restart on the next request: 2000 stops short of that.
+const trimTarget = 2000
+
 const (
 	exitSuccess = 0
 	exitError   = 1
@@ -263,8 +273,6 @@ func runOnce(opts *cliOptions) int {
 		fmt.Fprintf(os.Stderr, "warning: fonts missing: %s\n", strings.Join(report.FontsMissing, ", "))
 	}
 
-	office.TrimMemory(0)
-
 	return exitSuccess
 }
 
@@ -443,8 +451,9 @@ func processRequest(office *lok.Office, line []byte) (resp longRunningResponse) 
 		report, err = lok.Convert(office, req.InputPath, req.OutputPath, buildOptsFromRequest(req))
 	}
 
-	// Trim caches after each conversion attempt, matching single-shot mode.
-	office.TrimMemory(0)
+	// Hand back what the conversion freed, so the next one starts from what
+	// LibreOffice holds idle rather than from this one's peak.
+	office.TrimMemory(trimTarget)
 
 	if err != nil {
 		return failure(err)

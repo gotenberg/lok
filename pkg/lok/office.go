@@ -378,10 +378,10 @@ func (o *Office) resetLocale() error {
 	return nil
 }
 
-// TrimMemory asks LibreOffice to release cached memory. The target parameter
-// controls aggressiveness: 0 for gentle (per-document caches), 2000 for
-// aggressive (join threads, release VCL caches). No-op if the office is
-// closed or trimMemory is unavailable. Use [Office.HasTrimMemory] to detect
+// TrimMemory asks LibreOffice to release memory. LibreOffice ignores a target
+// under 1000, drops its VCL caches from 1000, also hands freed heap memory back
+// to the system above 1000, and also joins its threads above 2000 (see
+// [Lifecycle]). No-op if the office is closed or trimMemory is unavailable. Use [Office.HasTrimMemory] to detect
 // availability.
 func (o *Office) TrimMemory(target int) {
 	o.mu.Lock()
