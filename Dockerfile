@@ -6,6 +6,8 @@ ARG GOLANGCI_LINT_VERSION=v2.15.0
 # LibreOffice packages, hyphenation dictionaries and the trixie-backports
 # source match gotenberg's build/Dockerfile, so lok converts with the same
 # LibreOffice as Gotenberg. python3-uno is left out: only unoconverter uses it.
+# libexttextcat-2.0-0 comes from trixie: trixie-backports has its data at a
+# version that library refuses, and LibreOffice needs both.
 RUN echo "deb http://deb.debian.org/debian trixie-backports main" >> /etc/apt/sources.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -15,6 +17,7 @@ RUN echo "deb http://deb.debian.org/debian trixie-backports main" >> /etc/apt/so
   libc6-dev \
   fontconfig \
   fonts-liberation \
+  libexttextcat-2.0-0 \
   hyphen-af hyphen-as hyphen-be hyphen-bg hyphen-bn hyphen-ca hyphen-cs hyphen-da hyphen-de hyphen-el \
   hyphen-en-gb hyphen-en-us hyphen-eo hyphen-es hyphen-fr hyphen-gl hyphen-gu hyphen-hi hyphen-hr hyphen-hu \
   hyphen-id hyphen-is hyphen-it hyphen-kn hyphen-lt hyphen-lv hyphen-ml hyphen-mn hyphen-mr hyphen-nl \
