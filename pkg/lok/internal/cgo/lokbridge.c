@@ -8,7 +8,8 @@
 
 // Values from LibreOfficeKitEnums.h, which cannot be included from C: it
 // defines a C++-only helper (lokCallbackTypeToString) outside any __cplusplus
-// guard. Both values are part of the LibreOfficeKit ABI and never change.
+// guard. These values are part of the LibreOfficeKit ABI and never change.
+#define LOK_BRIDGE_DOCTYPE_SPREADSHEET 1
 #define LOK_BRIDGE_CALLBACK_DOCUMENT_PASSWORD 20
 #define LOK_BRIDGE_FEATURE_DOCUMENT_PASSWORD (1ULL << 0)
 
@@ -296,12 +297,54 @@ void lok_bridge_document_destroy(LoKitDocument* pDoc) {
     pDoc->pClass->destroy(pDoc);
 }
 
+// Under LibreOfficeKit, Calc computes the height of a conditional format's icon
+// in pixels, times the DPI scale of the tile it paints. A PDF export draws in
+// 1/100 mm and takes that height as it is, so the icons come out 3.5 times too
+// small (drawIconSets in sc/source/ui/view/output.cxx). A DPI scale of one
+// pixel in 1/100 mm, at the 720 dpi of the device LibreOffice lays a PDF out
+// on, gives the icons their size. Nothing else reads the scale in an export.
+#define LOK_BRIDGE_PDF_DPI_SCALE (2540.0 / 720.0)
+
+// find_set_dpi_scale returns comphelper::LibreOfficeKit::setDPIScale(double),
+// or NULL in a LibreOffice that does not export it. LibreOfficeKit has no call
+// for it, so it goes by its C++ symbol, the same in every Linux build. Debian
+// merges comphelper into libmergedlo.so, other builds keep it apart.
+static void (*find_set_dpi_scale(void))(double) {
+    static const char* const libraries[] = {"libmergedlo.so",
+                                            "libcomphelper.so"};
+
+    for (size_t i = 0; i < sizeof(libraries) / sizeof(libraries[0]); i++) {
+        // RTLD_NOLOAD: the library is LibreOffice's own copy, already loaded.
+        void* handle = dlopen(libraries[i], RTLD_LAZY | RTLD_NOLOAD);
+        if (!handle) continue;
+
+        void (*setDPIScale)(double) = (void (*)(double))dlsym(
+            handle, "_ZN10comphelper14LibreOfficeKit11setDPIScaleEd");
+        dlclose(handle);
+        if (setDPIScale) return setDPIScale;
+    }
+
+    return NULL;
+}
+
 // LOK saveAs returns 0 on failure, unlike typical C convention.
 int lok_bridge_document_save_as(LoKitDocument* pDoc, const char* pURL,
                                 const char* pFormat,
                                 const char* pFilterOptions) {
     if (!pDoc) return 0;
-    return pDoc->pClass->saveAs(pDoc, pURL, pFormat, pFilterOptions);
+
+    void (*setDPIScale)(double) = NULL;
+    if (pFormat && strcmp(pFormat, "pdf") == 0 &&
+        lok_bridge_document_get_type(pDoc) == LOK_BRIDGE_DOCTYPE_SPREADSHEET) {
+        setDPIScale = find_set_dpi_scale();
+    }
+
+    if (setDPIScale) setDPIScale(LOK_BRIDGE_PDF_DPI_SCALE);
+    int result = pDoc->pClass->saveAs(pDoc, pURL, pFormat, pFilterOptions);
+    // LibreOffice's own default, which it restores after each tile.
+    if (setDPIScale) setDPIScale(1.0);
+
+    return result;
 }
 
 int lok_bridge_document_get_type(LoKitDocument* pDoc) {
