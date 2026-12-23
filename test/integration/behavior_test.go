@@ -221,6 +221,30 @@ func TestBehavior_SinglePageSheetsScrolled(t *testing.T) {
 	}
 }
 
+// TestBehavior_WorkingFilesBesideOutput validates that a conversion works
+// without the system temporary directory, and leaves its PDF alone beside it.
+// See https://github.com/gotenberg/gotenberg/issues/1784.
+func TestBehavior_WorkingFilesBesideOutput(t *testing.T) {
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+
+	opts := lok.DefaultOptions()
+	opts.SinglePageSheets = true
+
+	outputDir := t.TempDir()
+	_, err := lok.Convert(sharedOffice, testdataPath(t, "spreadsheet-scrolled.xlsx"), filepath.Join(outputDir, "output.pdf"), opts)
+	if err != nil {
+		t.Fatalf("Convert failed: %v", err)
+	}
+
+	entries, err := os.ReadDir(outputDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "output.pdf" {
+		t.Fatalf("expected the PDF alone, got %v", entries)
+	}
+}
+
 // TestBehavior_UpdateIndexes validates that the index-refresh path runs through
 // the preparation macro and produces a valid PDF.
 func TestBehavior_UpdateIndexes(t *testing.T) {

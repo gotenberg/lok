@@ -167,7 +167,7 @@ func TestResetCalcScrollPosition(t *testing.T) {
 
 	t.Run("non-xlsx input is returned unchanged", func(t *testing.T) {
 		path := writeFile(t, "input.docx", []byte("whatever"))
-		if got := resetCalcScrollPosition(path); got != path {
+		if got := resetCalcScrollPosition(path, t.TempDir()); got != path {
 			t.Fatalf("expected %q, got %q", path, got)
 		}
 	})
@@ -176,14 +176,14 @@ func TestResetCalcScrollPosition(t *testing.T) {
 		path := writeFile(t, "input.xlsx", buildWorkbook(t, map[string]string{
 			"xl/worksheets/sheet1.xml": topSheet,
 		}))
-		if got := resetCalcScrollPosition(path); got != path {
+		if got := resetCalcScrollPosition(path, t.TempDir()); got != path {
 			t.Fatalf("expected original path %q, got %q", path, got)
 		}
 	})
 
 	t.Run("corrupt xlsx falls back to the original path", func(t *testing.T) {
 		path := writeFile(t, "input.xlsx", []byte("PK\x03\x04 not really a zip"))
-		if got := resetCalcScrollPosition(path); got != path {
+		if got := resetCalcScrollPosition(path, t.TempDir()); got != path {
 			t.Fatalf("expected fallback to %q, got %q", path, got)
 		}
 	})
@@ -193,9 +193,13 @@ func TestResetCalcScrollPosition(t *testing.T) {
 			"[Content_Types].xml":      "<Types/>",
 			"xl/worksheets/sheet1.xml": scrolledSheet,
 		}))
-		got := resetCalcScrollPosition(path)
+		dir := t.TempDir()
+		got := resetCalcScrollPosition(path, dir)
 		if got == path {
 			t.Fatalf("expected a sanitized copy, got the original path")
+		}
+		if filepath.Dir(got) != dir {
+			t.Fatalf("expected the copy in %q, got %q", dir, got)
 		}
 		defer func() { _ = os.Remove(got) }()
 

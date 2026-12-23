@@ -22,9 +22,9 @@ var topLeftCellAttr = regexp.MustCompile(` topLeftCell="[^"]*"`)
 // workbook falls back to the original file rather than being rewritten.
 const maxDecompressedWorksheet = 128 << 20 // 128 MiB
 
-// resetCalcScrollPosition returns a path to a copy of inputPath whose worksheet
-// scroll positions have been reset to the top-left cell, or inputPath unchanged
-// when the reset does not apply or cannot be performed safely.
+// resetCalcScrollPosition returns a path to a copy of inputPath, in dir, whose
+// worksheet scroll positions have been reset to the top-left cell, or inputPath
+// unchanged when the reset does not apply or cannot be performed safely.
 //
 // LibreOffice's SinglePageSheets export starts each single page at the sheet's
 // saved topLeftCell, dropping every row and column above and to the left of it.
@@ -37,7 +37,7 @@ const maxDecompressedWorksheet = 128 << 20 // 128 MiB
 // returns the original path so a malformed rewrite can never reach LibreOffice.
 // When it returns a path different from inputPath, that path is a temporary file
 // the caller must remove once the conversion is done.
-func resetCalcScrollPosition(inputPath string) string {
+func resetCalcScrollPosition(inputPath, dir string) string {
 	// Resolve the extension to a literal so the temporary filename is never
 	// derived from the (caller-controlled) input name.
 	var ext string
@@ -68,7 +68,7 @@ func resetCalcScrollPosition(inputPath string) string {
 		return inputPath
 	}
 
-	dst, err := os.CreateTemp("", "singlepagesheets-*"+ext)
+	dst, err := os.CreateTemp(dir, "singlepagesheets-*"+ext)
 	if err != nil {
 		return inputPath
 	}
@@ -78,7 +78,7 @@ func resetCalcScrollPosition(inputPath string) string {
 	if err != nil {
 		// Best-effort cleanup of the half-written file; the conversion falls
 		// back to the original workbook.
-		_ = os.Remove(dst.Name()) //nolint:gosec // dst is from os.CreateTemp in the system temp dir, not a caller-controlled path
+		_ = os.Remove(dst.Name()) //nolint:gosec // dst is from os.CreateTemp, not a caller-controlled path
 		return inputPath
 	}
 

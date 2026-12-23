@@ -29,7 +29,24 @@ import (
 // The returned [Report] lists the font families the document asks for that
 // LibreOffice drew with another font, and the pages [Options.PageRanges]
 // numbers.
+//
+// Its working files go beside outputPath, and it removes them when it returns:
+// a process killed during the export leaves none outside that directory.
 func Convert(office *Office, inputPath, outputPath string, opts Options) (Report, error) {
+	outputDir := filepath.Dir(outputPath)
+
+	// SinglePageSheets starts each sheet's single page at the workbook's saved
+	// scroll position, truncating everything above and to the left of it. Load
+	// a copy with that position reset to the top-left cell instead.
+	// See https://github.com/gotenberg/gotenberg/issues/1222.
+	if opts.SinglePageSheets {
+		sanitized := resetCalcScrollPosition(inputPath, outputDir)
+		if sanitized != inputPath {
+			defer func() { _ = os.Remove(sanitized) }()
+			inputPath = sanitized
+		}
+	}
+
 	doc, done, err := open(office, inputPath, opts)
 	if err != nil {
 		return Report{}, err
@@ -39,7 +56,7 @@ func Convert(office *Office, inputPath, outputPath string, opts Options) (Report
 
 	filterOptions := BuildFilterOptions(opts)
 
-	fontsMissing, err := office.exportTrackingFonts(func() error {
+	fontsMissing, err := office.exportTrackingFonts(outputDir, func() error {
 		return doc.SaveAs(outputPath, "pdf", filterOptions)
 	})
 	if err != nil {
@@ -80,33 +97,17 @@ func open(office *Office, inputPath string, opts Options) (doc *Document, done f
 		opts.FilterOptions = DefaultCSVFilterOptions
 	}
 
-	removeCopy := func() {}
-
-	// SinglePageSheets starts each sheet's single page at the workbook's saved
-	// scroll position, truncating everything above and to the left of it. Load
-	// a copy with that position reset to the top-left cell instead.
-	// See https://github.com/gotenberg/gotenberg/issues/1222.
-	if opts.SinglePageSheets {
-		sanitized := resetCalcScrollPosition(inputPath)
-		if sanitized != inputPath {
-			removeCopy = func() { _ = os.Remove(sanitized) }
-			inputPath = sanitized
-		}
-	}
-
 	restoreMode := withoutWritePermission(inputPath)
 
 	doc, err = office.LoadDocumentWithPassword(inputPath, BuildLoadOptions(opts), opts.Password)
 	if err != nil {
 		restoreMode()
-		removeCopy()
 		return nil, nil, err
 	}
 
 	done = func() {
 		doc.Close()
 		restoreMode()
-		removeCopy()
 	}
 
 	// The macro always runs: hiding tracked changes is the default.

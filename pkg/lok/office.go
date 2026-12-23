@@ -189,14 +189,26 @@ func (o *Office) prepareDocument(p preparation) error {
 // exportTrackingFonts runs export while LibreOffice records which fonts it
 // draws the requested fonts with, and returns the families it had to replace.
 // The PDF export lays out every page it writes, while a load lays out only
-// part of a document, and none of a spreadsheet.
-func (o *Office) exportTrackingFonts(export func() error) ([]string, error) {
-	dir, err := os.MkdirTemp("", "lok-fonts-")
+// part of a document, and none of a spreadsheet. LibreOffice writes the record
+// to a file of dir: a file alone, as removing a directory that holds one takes
+// the permission to list its parent.
+func (o *Office) exportTrackingFonts(dir string, export func() error) ([]string, error) {
+	record, err := os.CreateTemp(dir, "lok-fonts-*.txt")
 	if err != nil {
 		return nil, fmt.Errorf("%w: tracking fonts: %w", ErrSaveFailed, err)
 	}
 
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer func() { _ = os.Remove(record.Name()) }()
+
+	if err := record.Close(); err != nil {
+		return nil, fmt.Errorf("%w: tracking fonts: %w", ErrSaveFailed, err)
+	}
+
+	// The macro does not resolve a relative path.
+	mappingsPath, err := filepath.Abs(record.Name())
+	if err != nil {
+		return nil, fmt.Errorf("%w: tracking fonts: %w", ErrSaveFailed, err)
+	}
 
 	if err := o.runFontTrackingMacro(profile.StartFontTrackingMacroURL, ""); err != nil {
 		return nil, err
@@ -206,7 +218,6 @@ func (o *Office) exportTrackingFonts(export func() error) ([]string, error) {
 
 	// Stop the recording even after a failed export, so it does not grow
 	// until the next load resets it.
-	mappingsPath := filepath.Join(dir, "mappings.txt")
 	stopErr := o.runFontTrackingMacro(profile.FinishFontTrackingMacroURL, mappingsPath)
 
 	if exportErr != nil {
