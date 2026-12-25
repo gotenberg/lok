@@ -266,6 +266,7 @@ func openPrepared(office *Office, path string, opts Options, formulas recalculat
 		updateIndexes:     opts.UpdateIndexes,
 		disableCalcHeader: opts.DisableCalcHeader,
 		showChanges:       opts.ShowTrackedChanges,
+		hideFolder:        opts.HideDocumentFolder,
 		margins:           margins,
 		fitToPages:        fitToPagesParameter(opts),
 		sheetSetup:        sheetSetupParameter(opts, formulas),

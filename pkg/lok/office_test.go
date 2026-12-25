@@ -58,3 +58,20 @@ func TestHasTrimMemory_Closed(t *testing.T) {
 		t.Fatal("a closed office must report no trim memory support")
 	}
 }
+
+func TestDocumentURL(t *testing.T) {
+	tests := map[string]string{
+		"/srv/report.docx":        "file:///srv/report.docx",
+		"/srv/50% #1?.docx":       "file:///srv/50%25%20%231%3F.docx",
+		"/srv/a%20b.docx":         "file:///srv/a%2520b.docx",
+		"/srv/http://b.docx":      "file:///srv/http:/b.docx",
+		"file:///srv/a%20b.docx":  "file:///srv/a%20b.docx",
+		"private:factory/swriter": "private:factory/swriter",
+	}
+
+	for path, want := range tests {
+		if got := documentURL(path); got != want {
+			t.Errorf("documentURL(%q) = %q, want %q", path, got, want)
+		}
+	}
+}

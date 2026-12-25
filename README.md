@@ -174,6 +174,12 @@ opts.CSVSeparators = ";"
 opts.CSVAsText = true
 ```
 
+A field that shows where the file is, such as `FILENAME \p` in Word or `&[Path]&[File]` in the header of a workbook, prints the folder the document was converted in. Set `HideDocumentFolder` to print the name of the file alone. A field that shows only the folder then prints nothing.
+
+```go
+opts.HideDocumentFolder = true // "report.docx", not "/srv/uploads/report.docx"
+```
+
 > [!WARNING]
 > Calling `Close` (or `Lifecycle.Close`) is optional and usually best skipped: LibreOffice's `destroy()` can crash the Go runtime on shutdown (it installs signal handlers without `SA_ONSTACK`). Prefer letting process exit reclaim resources, or run with `GODEBUG=asyncpreemptoff=1`.
 

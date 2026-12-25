@@ -9,6 +9,7 @@
 &apos;   LOK_UPDATE_INDEXES = &quot;1&quot; refreshes fields and updates document indexes.
 &apos;   LOK_DISABLE_CALC_HEADER = &quot;1&quot; turns off spreadsheet page headers.
 &apos;   LOK_SHOW_CHANGES = &quot;0&quot; accepts tracked changes in text documents.
+&apos;   LOK_HIDE_FOLDER = &quot;1&quot; hides the folder of the document: see HideFolder.
 &apos;   LOK_MARGINS = &quot;top,right,bottom,left&quot; (1/100 mm, an empty part keeps the
 &apos;              side) sets the distance from the page&apos;s edges to its content.
 &apos;   LOK_FIT_TO_PAGES = &quot;wide,tall&quot; shrinks each sheet to that many pages (0:
@@ -32,7 +33,7 @@
 &apos;   LOK_COUNT_PAGES = &quot;1&quot; counts the pages an ordinary export of a spreadsheet
 &apos;              has.
 &apos;   LOK_PAGE_SETUP_REPORT = the file that receives the outcome of the parameters
-&apos;              from LOK_MARGINS on: &quot;ok&quot; or the error, then on a second line the
+&apos;              from LOK_HIDE_FOLDER on: &quot;ok&quot; or the error, then on a second line the
 &apos;              sheets to print on a single page, and on a third one the count
 &apos;              of the pages. LibreOfficeKit does not tell when a macro stops on
 &apos;              an error, so nothing but a file saying so is a success.
@@ -67,6 +68,7 @@ Sub Prepare
   oEnum = StarDesktop.Components.createEnumeration()
   Do While oEnum.hasMoreElements()
     oDoc = oEnum.nextElement()
+    If Environ(&quot;LOK_HIDE_FOLDER&quot;) = &quot;1&quot; Then HideFolder(oDoc)
     If UBound(sheetSetup) &gt;= 3 And HasUnoInterfaces(oDoc, &quot;com.sun.star.sheet.XSpreadsheetDocument&quot;) Then
       If sheetSetup(0) &lt;&gt; &quot;0&quot; Then
         sReport = Recalculate(oDoc, sheetSetup(0) = &quot;2&quot;, Environ(&quot;LOK_KEPT_RESULTS&quot;))
@@ -134,6 +136,118 @@ Sub Prepare
     If bCount And HasUnoInterfaces(oDoc, &quot;com.sun.star.sheet.XSpreadsheetDocument&quot;) Then sCount = CStr(oDoc.getRendererCount(oDoc, Array()))
   Loop
   If Environ(&quot;LOK_PAGE_SETUP_REPORT&quot;) &lt;&gt; &quot;&quot; Then WriteFile(Environ(&quot;LOK_PAGE_SETUP_REPORT&quot;), sReport &amp; Chr(10) &amp; sPages &amp; Chr(10) &amp; sCount)
+End Sub
+
+&apos; Hides the folder of the document in the fields that show where its file is. A
+&apos; field that shows the path shows the name, and one that shows the folder alone
+&apos; shows nothing. A fixed field holds what its author wrote, and stays. A formula
+&apos; with CELL(&quot;filename&quot;) already gives the name alone.
+Sub HideFolder(oDoc)
+  Dim oFields, oField, oStyle, oContent, oText, oPages, parts, sName, sContent, i
+  parts = Split(ConvertFromURL(oDoc.URL), GetPathSeparator())
+  sName = parts(UBound(parts))
+  If HasUnoInterfaces(oDoc, &quot;com.sun.star.text.XTextDocument&quot;) Then
+    &apos; A new text in place of the field would show as a tracked change.
+    oFields = oDoc.getTextFields().createEnumeration()
+    Do While oFields.hasMoreElements()
+      oField = oFields.nextElement()
+      If ShowsFolder(oField) Then
+        If oField.FileFormat = com.sun.star.text.FilenameDisplayFormat.FULL Then
+          oField.FileFormat = com.sun.star.text.FilenameDisplayFormat.NAME_AND_EXT
+        Else
+          oField.IsFixed = True
+          oField.CurrentPresentation = &quot;&quot;
+        End If
+      End If
+    Loop
+    HideFolderInShapes(oDoc.DrawPage, sName)
+  ElseIf HasUnoInterfaces(oDoc, &quot;com.sun.star.sheet.XSpreadsheetDocument&quot;) Then
+    For i = 0 To oDoc.StyleFamilies.getByName(&quot;PageStyles&quot;).Count - 1
+      oStyle = oDoc.StyleFamilies.getByName(&quot;PageStyles&quot;).getByIndex(i)
+      For Each sContent In Array(&quot;LeftPageHeader&quot;, &quot;RightPageHeader&quot;, &quot;FirstPageHeader&quot;, &quot;LeftPageFooter&quot;, &quot;RightPageFooter&quot;, &quot;FirstPageFooter&quot;)
+        oContent = oStyle.getPropertyValue(sContent &amp; &quot;Content&quot;)
+        For Each oText In Array(oContent.LeftText, oContent.CenterText, oContent.RightText)
+          HideFolderInText(oText, sName)
+        Next oText
+        oStyle.setPropertyValue(sContent &amp; &quot;Content&quot;, oContent)
+      Next sContent
+    Next i
+  ElseIf HasUnoInterfaces(oDoc, &quot;com.sun.star.drawing.XMasterPagesSupplier&quot;) Then
+    For Each oPages In Array(oDoc.DrawPages, oDoc.MasterPages)
+      For i = 0 To oPages.Count - 1
+        HideFolderInShapes(oPages.getByIndex(i), sName)
+        If HasUnoInterfaces(oPages.getByIndex(i), &quot;com.sun.star.presentation.XPresentationPage&quot;) Then HideFolderInShapes(oPages.getByIndex(i).getNotesPage(), sName)
+      Next i
+    Next oPages
+  End If
+End Sub
+
+&apos; Reports whether oField shows the folder of the document.
+Function ShowsFolder(oField) As Boolean
+  ShowsFolder = False
+  If Not oField.getPropertySetInfo().hasPropertyByName(&quot;FileFormat&quot;) Then Exit Function
+  If oField.getPropertySetInfo().hasPropertyByName(&quot;IsFixed&quot;) Then
+    If oField.IsFixed Then Exit Function
+  End If
+  ShowsFolder = (oField.FileFormat = com.sun.star.text.FilenameDisplayFormat.FULL Or oField.FileFormat = com.sun.star.text.FilenameDisplayFormat.PATH)
+End Function
+
+&apos; Calls HideFolderInText for the text of shapes, those of groups and tables too.
+Sub HideFolderInShapes(oShapes, sName)
+  Dim oShape, i, x, y
+  For i = 0 To oShapes.Count - 1
+    oShape = oShapes.getByIndex(i)
+    If HasUnoInterfaces(oShape, &quot;com.sun.star.drawing.XShapes&quot;) Then
+      HideFolderInShapes(oShape, sName)
+    ElseIf oShape.ShapeType = &quot;com.sun.star.drawing.TableShape&quot; Then
+      For y = 0 To oShape.Model.RowCount - 1
+        For x = 0 To oShape.Model.ColumnCount - 1
+          HideFolderInText(oShape.Model.getCellByPosition(x, y), sName)
+        Next x
+      Next y
+    ElseIf HasUnoInterfaces(oShape, &quot;com.sun.star.text.XText&quot;) Then
+      HideFolderInText(oShape, sName)
+    End If
+  Next i
+End Sub
+
+&apos; Replaces the fields of the text of a shape or of a spreadsheet&apos;s header, whose
+&apos; format cannot be set, with sName or nothing.
+Sub HideFolderInText(oText, sName)
+  Dim oParagraphs, oPortions, oPortion, oCursor, i, n
+  &apos; The text of a header has question marks where its fields are.
+  If InStr(oText.String, GetPathSeparator()) = 0 And InStr(oText.String, &quot;?&quot;) = 0 Then Exit Sub
+  n = -1
+  Dim fields()
+  oParagraphs = oText.createEnumeration()
+  Do While oParagraphs.hasMoreElements()
+    oPortions = oParagraphs.nextElement().createEnumeration()
+    Do While oPortions.hasMoreElements()
+      oPortion = oPortions.nextElement()
+      If oPortion.TextPortionType = &quot;TextField&quot; Then
+        If ShowsFolder(oPortion.TextField) Then
+          n = n + 1
+          ReDim Preserve fields(n)
+          fields(n) = oPortion
+        End If
+      End If
+    Loop
+  Loop
+  &apos; From the last one: a range does not follow a change before it.
+  For i = n To 0 Step -1
+    If fields(i).TextField.FileFormat = com.sun.star.text.FilenameDisplayFormat.PATH Then
+      fields(i).String = &quot;&quot;
+    Else
+      &apos; A character takes the style of the one before it, so the first of the name
+      &apos; comes behind the field. The others wait until the field is gone: the row of
+      &apos; a table grows with its text, and never shrinks.
+      oText.insertString(fields(i).getEnd(), Left(sName, 1), False)
+      fields(i).String = &quot;&quot;
+      oCursor = oText.createTextCursorByRange(fields(i))
+      oCursor.goRight(1, False)
+      oText.insertString(oCursor, Mid(sName, 2), False)
+    End If
+  Next i
 End Sub
 
 &apos; Applies the grid and the headings of LOK_SHEET_SETUP to a spreadsheet.

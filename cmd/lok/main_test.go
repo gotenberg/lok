@@ -204,6 +204,10 @@ func TestBuildOptsFromRequest_SheetSetup(t *testing.T) {
 		t.Errorf("an empty request sets a sheet option: %+v", opts)
 	}
 
+	if opts = decode(`{"hideDocumentFolder":true}`); !opts.HideDocumentFolder {
+		t.Error("HideDocumentFolder = false, want true")
+	}
+
 	opts = decode(`{"csvSeparators":";\t","csvAsText":true,"repeatRows":2,"printGridlines":true,"printHeadings":false,"recalculate":true}`)
 	if opts.CSVSeparators != ";\t" || !opts.CSVAsText || !opts.Recalculate {
 		t.Errorf("CSVSeparators, CSVAsText, Recalculate = %q, %t, %t", opts.CSVSeparators, opts.CSVAsText, opts.Recalculate)

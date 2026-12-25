@@ -59,7 +59,7 @@ func (d *Document) SaveAs(path, format, filterOptions string) error {
 		return ErrOfficeDestroyed
 	}
 
-	err := d.internal.SaveAs(path, format, filterOptions)
+	err := d.internal.SaveAs(documentURL(path), format, filterOptions)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrSaveFailed, err)
 	}

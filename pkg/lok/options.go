@@ -40,8 +40,8 @@ const (
 //   - Landscape, PaperFormat, PaperWidth, PaperHeight, KeepPageOrientation,
 //     MarginTop, MarginRight, MarginBottom, MarginLeft, FitToPagesWide,
 //     FitToPagesTall, RepeatRows, PrintGridlines, PrintHeadings, Recalculate,
-//     UpdateIndexes, DisableCalcHeader, ShowTrackedChanges, Sheets,
-//     SheetNumbers, ExportHiddenSheets: applied to the document by a
+//     UpdateIndexes, DisableCalcHeader, ShowTrackedChanges,
+//     HideDocumentFolder, Sheets, SheetNumbers, ExportHiddenSheets: applied to the document by a
 //     Basic macro before export. See [Convert].
 //   - Password: answers the document-password request on load.
 //   - EnableMacros, FilterOptions, CSVSeparators, CSVAsText, Locale: passed as
@@ -118,6 +118,15 @@ type Options struct {
 	// marked up. Defaults to false: the document is exported as if every
 	// change were accepted. Not a filter option.
 	ShowTrackedChanges bool
+
+	// HideDocumentFolder hides the folder the document is converted in from
+	// the fields that print it: a field that shows the path of the file, such
+	// as FILENAME \p in Word or &[Path]&[File] in the header of a workbook,
+	// shows its name alone, and a field that shows only the folder shows
+	// nothing. LibreOffice reads &[Path] as the whole path, so that one alone
+	// shows the name too. The document that AddOriginalDocumentAsStream embeds
+	// has them changed as well. Defaults to false. Not a filter option.
+	HideDocumentFolder bool
 
 	// PaperFormat sets the paper format applied to the page styles before
 	// export. Use [PaperFormatUser] with PaperWidth/PaperHeight for custom

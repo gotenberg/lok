@@ -43,6 +43,7 @@ const (
 	updateIndexesEnv = "LOK_UPDATE_INDEXES"
 	calcHeaderEnv    = "LOK_DISABLE_CALC_HEADER"
 	showChangesEnv   = "LOK_SHOW_CHANGES"
+	hideFolderEnv    = "LOK_HIDE_FOLDER"
 	marginsEnv       = "LOK_MARGINS"
 	fitToPagesEnv    = "LOK_FIT_TO_PAGES"
 	sheetsEnv        = "LOK_SHEETS"
@@ -69,6 +70,7 @@ type preparation struct {
 	updateIndexes     bool
 	disableCalcHeader bool
 	showChanges       bool
+	hideFolder        bool
 	margins           string
 	fitToPages        string
 	sheetSetup        string
@@ -159,6 +161,17 @@ func fileURL(path string) string {
 	return (&url.URL{Scheme: "file", Path: abs}).String()
 }
 
+// documentURL returns the file URL of path, or path itself when it is a URL.
+// LibreOffice takes a path as the text of a URL, where '#', '?' and '%' are not
+// part of the name.
+func documentURL(path string) string {
+	if !filepath.IsAbs(path) && (strings.Contains(path, "://") || strings.HasPrefix(path, "private:")) {
+		return path
+	}
+
+	return fileURL(path)
+}
+
 // Close destroys the LibreOfficeKit instance and releases resources.
 // Close is idempotent: calling it more than once has no effect.
 //
@@ -202,7 +215,7 @@ func (o *Office) prepareDocument(p preparation) (pageSetup, error) {
 	// setup went to a file. The profile holds it, as [CountPages] has no output
 	// directory.
 	var reportPath string
-	if p.margins != "" || p.fitToPages != "" || p.sheetSetup != "" || p.sheets != "" || p.countPages {
+	if p.hideFolder || p.margins != "" || p.fitToPages != "" || p.sheetSetup != "" || p.sheets != "" || p.countPages {
 		report, err := os.CreateTemp(o.profileDir, "lok-page-setup-*.txt")
 		if err != nil {
 			return pageSetup{}, fmt.Errorf("%w: preparing document: %w", ErrSaveFailed, err)
@@ -224,6 +237,7 @@ func (o *Office) prepareDocument(p preparation) (pageSetup, error) {
 		setEnv(updateIndexesEnv, macroFlag(p.updateIndexes)),
 		setEnv(calcHeaderEnv, macroFlag(p.disableCalcHeader)),
 		setEnv(showChangesEnv, macroFlag(p.showChanges)),
+		setEnv(hideFolderEnv, macroFlag(p.hideFolder)),
 		setEnv(marginsEnv, p.margins),
 		setEnv(fitToPagesEnv, p.fitToPages),
 		setEnv(sheetSetupEnv, p.sheetSetup),
@@ -415,7 +429,7 @@ func (o *Office) load(path, options, password string) (*Document, error) {
 		}
 	}
 
-	doc, err := o.internal.LoadDocument(path, options, password)
+	doc, err := o.internal.LoadDocument(documentURL(path), options, password)
 	if errors.Is(err, cgo.ErrPasswordRejected) {
 		return nil, fmt.Errorf("%w: %w", ErrLoadFailed, ErrInvalidPassword)
 	}

@@ -164,6 +164,7 @@ func defineFlags() *cliOptions {
 	flag.BoolVar(&o.UpdateIndexes, "update-indexes", false, "Rebuild TOC and indexes before export")
 	flag.BoolVar(&o.DisableCalcHeader, "disable-calc-header", false, "Turn off spreadsheet page headers (Calc prints the sheet name, a CSV's file name)")
 	flag.BoolVar(&o.ShowTrackedChanges, "show-tracked-changes", false, "Export tracked changes as marked up instead of accepted")
+	flag.BoolVar(&o.HideDocumentFolder, "hide-document-folder", false, "Print the name of the file alone in the fields that show its path, and nothing in those that show its folder")
 
 	// Page content.
 	flag.StringVar(&o.PageRanges, "page-ranges", defaults.PageRanges, "Page ranges to export (e.g., \"1-3,5\")")
@@ -352,6 +353,7 @@ type longRunningRequest struct {
 	UpdateIndexes                   *bool   `json:"updateIndexes,omitempty"`
 	DisableCalcHeader               *bool   `json:"disableCalcHeader,omitempty"`
 	ShowTrackedChanges              *bool   `json:"showTrackedChanges,omitempty"`
+	HideDocumentFolder              *bool   `json:"hideDocumentFolder,omitempty"`
 	PageRanges                      *string `json:"pageRanges,omitempty"`
 	Quality                         *int    `json:"quality,omitempty"`
 	LosslessImageCompression        *bool   `json:"losslessImageCompression,omitempty"`
@@ -587,6 +589,7 @@ func buildOptsFromRequest(req longRunningRequest) lok.Options {
 	setBool(&opts.UpdateIndexes, req.UpdateIndexes)
 	setBool(&opts.DisableCalcHeader, req.DisableCalcHeader)
 	setBool(&opts.ShowTrackedChanges, req.ShowTrackedChanges)
+	setBool(&opts.HideDocumentFolder, req.HideDocumentFolder)
 
 	// Filter options.
 	setString(&opts.PageRanges, req.PageRanges)
