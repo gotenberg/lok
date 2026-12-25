@@ -239,7 +239,9 @@ type Options struct {
 	// Maps to UNO property "ConvertOOoTargetToPDFTarget".
 	ConvertOooTargetToPdfTarget bool
 
-	// ExportLinksRelativeFsys exports filesystem links as relative.
+	// ExportLinksRelativeFsys exports filesystem links as relative, those the
+	// document holds as absolute too. A link it holds as relative stays relative
+	// without it.
 	ExportLinksRelativeFsys bool
 
 	// ExportHiddenSlides includes hidden slides in the PDF (Impress).

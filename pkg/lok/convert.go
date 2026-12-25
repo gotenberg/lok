@@ -19,7 +19,12 @@ import (
 // choice of the sheets, index refresh and the Calc header suppression when
 // requested. It exports to PDF with the filter options built from opts. The
 // pages of a presentation or a drawing scale down to their paper in that PDF,
-// and the links to a page or a sheet that is left out lead nowhere.
+// and the links to a page or a sheet that is left out lead nowhere, as those to a
+// place the document does not have.
+//
+// LibreOffice resolves the relative links of a document against its folder.
+// Convert makes them relative again, to the PDF, and the links to a file of that
+// folder with them. Other absolute links stay as they are.
 //
 // It rejects an invalid [Options.Locale] with [ErrInvalidLocale], CSV options
 // that do not hold with [ErrInvalidCSVOptions], and margins, a fit or a number
@@ -75,8 +80,20 @@ func Convert(office *Office, inputPath, outputPath string, opts Options) (Report
 		return Report{}, err
 	}
 
-	if doc.links != nil {
-		err = settleLinks(outputPath, doc.path, opts, *doc.links)
+	links := doc.links
+	if links == nil {
+		found, err := mayHoldFileLinks(outputPath, opts)
+		if err != nil {
+			return Report{}, fmt.Errorf("%w: looking for links to files: %w", ErrSaveFailed, err)
+		}
+
+		if found {
+			links = &pageLinks{}
+		}
+	}
+
+	if links != nil {
+		err = settleLinks(outputPath, doc.path, opts, *links)
 		if err != nil {
 			return Report{}, fmt.Errorf("%w: settling the links: %w", ErrSaveFailed, err)
 		}

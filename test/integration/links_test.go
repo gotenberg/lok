@@ -197,6 +197,81 @@ func TestLinks_LeftOut(t *testing.T) {
 	}
 }
 
+// fileLinksDocument writes a document with the same links to files and to a place
+// that does not exist.
+func fileLinksDocument(t *testing.T, ext string) string {
+	t.Helper()
+
+	links := []string{
+		"other.docx", "sub/page.html#part", "../up.docx", "../../../../../../../../../far.docx",
+		"file:///srv/report.docx", "file:///tmp/report.docx", "https://example.com/", "#Missing",
+	}
+
+	if ext == "html" {
+		return writeFixture(t, "links.html", `<!DOCTYPE html><html><body><p><a href="`+strings.Join(links, `">link</a></p><p><a href="`)+`">link</a></p></body></html>`)
+	}
+
+	text := `<text:p><text:a xlink:href="` + strings.Join(links, `">link</text:a></text:p><text:p><text:a xlink:href="`) + `">link</text:a></text:p>`
+	kinds := map[string][3]string{
+		"fodt": {"text", "text", text},
+		"fods": {"spreadsheet", "spreadsheet", `<table:table table:name="One"><table:table-row><table:table-cell office:value-type="string">` + text + `</table:table-cell></table:table-row></table:table>`},
+		"fodp": {"presentation", "presentation", `<draw:page draw:name="One" draw:master-page-name="D"><draw:frame svg:x="1cm" svg:y="1cm" svg:width="15cm" svg:height="12cm"><draw:text-box>` + text + `</draw:text-box></draw:frame></draw:page>`},
+		"fodg": {"graphics", "drawing", `<draw:page draw:name="One" draw:master-page-name="D"><draw:frame svg:x="1cm" svg:y="1cm" svg:width="15cm" svg:height="12cm"><draw:text-box>` + text + `</draw:text-box></draw:frame></draw:page>`},
+	}
+	kind := kinds[ext]
+
+	return writeFixture(t, "links."+ext, `<?xml version="1.0" encoding="UTF-8"?>
+<office:document `+odfNamespaces+` xmlns:xlink="http://www.w3.org/1999/xlink" office:mimetype="application/vnd.oasis.opendocument.`+kind[0]+`">
+<office:master-styles><style:master-page style:name="D"/></office:master-styles>
+<office:body><office:`+kind[1]+`>`+kind[2]+`</office:`+kind[1]+`></office:body>
+</office:document>`)
+}
+
+// TestLinks_Files pins that a relative link stays relative, that an absolute one
+// stays as it is unless relative links are asked for, and that a link to a place
+// that does not exist goes.
+func TestLinks_Files(t *testing.T) {
+	for _, ext := range []string{"fodt", "fods", "fodp", "fodg", "html"} {
+		for _, relative := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, relative links %t", ext, relative), func(t *testing.T) {
+				opts := lok.DefaultOptions()
+				opts.PDFVersion = 2
+				opts.TaggedPdf = true
+				opts.ExportLinksRelativeFsys = relative
+
+				input := fileLinksDocument(t, ext)
+				out := convertFixture(t, input, opts)
+				assertPDFACompliant(t, out, models.PDFA2b)
+
+				folders := strings.Count(filepath.Dir(input), "/")
+				root := strings.Repeat("../", folders)
+				want := []string{"other.docx", "sub/page.html#part", "../up.docx", root + "far.docx", "file:///srv/report.docx", "file:///tmp/report.docx", "https://example.com/"}
+
+				if relative {
+					want[4], want[5] = root+"srv/report.docx", strings.Repeat("../", folders-1)+"report.docx"
+				}
+
+				annotations, err := openPDF(t, out).ExtractAnnotations(context.Background(), 1)
+				if err != nil {
+					t.Fatalf("reading the annotations: %v", err)
+				}
+
+				got := make([]string, 0, len(annotations))
+				for _, a := range annotations {
+					got = append(got, a.URI)
+				}
+
+				slices.Sort(got)
+				slices.Sort(want)
+
+				if !slices.Equal(got, want) {
+					t.Errorf("links %q, want %q", got, want)
+				}
+			})
+		}
+	}
+}
+
 // TestLinks_SheetPosition pins that a link to a cell of a sheet on a single page
 // leads to the place of that cell, below ordinary pages of rows.
 func TestLinks_SheetPosition(t *testing.T) {

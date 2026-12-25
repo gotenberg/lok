@@ -10,8 +10,8 @@ import (
 	"strings"
 )
 
-// pageLinks tells how to settle the links of an export that leaves pages or
-// sheets out.
+// pageLinks tells how to settle the links to the pages of an export that leaves
+// pages or sheets out.
 //
 // LibreOffice counts the page a link leads to among those of the document, not
 // of the PDF. It writes the address of the document for one past the end of the
@@ -202,8 +202,9 @@ func hasRepeat(pages []int) bool {
 }
 
 // settleLinks makes the links of the PDF LibreOffice wrote at path follow links.
-// A link to what is left out goes: its text and its tag stay. inputPath is the
-// document LibreOffice opened, whose address no link keeps.
+// A link to what is left out goes, as one to a place the document does not have:
+// its text and its tag stay. inputPath is the document LibreOffice opened, whose
+// folder no link shows. See [settler.settleURI].
 func settleLinks(path, inputPath string, opts Options, links pageLinks) error {
 	input, err := filepath.Abs(inputPath)
 	if err != nil {
@@ -227,8 +228,11 @@ type settler struct {
 
 	links pageLinks
 
-	// addresses are the paths that stand for the document.
+	// addresses are the paths that stand for the document, its own first.
 	addresses []string
+
+	// fileLinks are the links that may be relative ones out of its folder.
+	fileLinks []fileLink
 
 	// numbers, heights and units give the object number of each page, its height,
 	// and the points in a unit of it.
@@ -239,10 +243,11 @@ type settler struct {
 	cut map[int]bool
 }
 
-func (s *settler) revise(pdf *writtenPDF) (revision, error) {
+// measurePages reads the numbers, the heights and the units of the pages.
+func (s *settler) measurePages(pdf *writtenPDF) error {
 	numbers, err := pdf.pages()
 	if err != nil {
-		return revision{}, err
+		return err
 	}
 
 	s.numbers = numbers
@@ -250,12 +255,12 @@ func (s *settler) revise(pdf *writtenPDF) (revision, error) {
 	for _, number := range numbers {
 		page, err := pdf.tokensOf(number)
 		if err != nil {
-			return revision{}, err
+			return err
 		}
 
 		box := arrayOf(page, "/MediaBox")
 		if len(box) != 4 {
-			return revision{}, fmt.Errorf("%w: a page without its size", errUnexpectedPDF)
+			return fmt.Errorf("%w: a page without its size", errUnexpectedPDF)
 		}
 
 		unit := 1.0
@@ -265,6 +270,17 @@ func (s *settler) revise(pdf *writtenPDF) (revision, error) {
 
 		s.heights = append(s.heights, box[3].number())
 		s.units = append(s.units, unit)
+	}
+
+	return nil
+}
+
+func (s *settler) revise(pdf *writtenPDF) (revision, error) {
+	if s.links.pages != nil {
+		err := s.measurePages(pdf)
+		if err != nil {
+			return revision{}, err
+		}
 	}
 
 	objects := pdf.objects()
@@ -282,6 +298,8 @@ func (s *settler) revise(pdf *writtenPDF) (revision, error) {
 			s.removed = append(s.removed, o.number)
 		}
 	}
+
+	s.settleFileLinks()
 
 	if len(s.cut) == 0 {
 		return s.revision, nil
@@ -309,8 +327,8 @@ func isLink(tokens []pdfToken) bool {
 	return kind != nil && kind[0].is("/Link")
 }
 
-// leadsNowhere moves the link of tokens to its page, and reports whether it has
-// none.
+// leadsNowhere moves the link of tokens to its page or its file, and reports
+// whether it has none.
 func (s *settler) leadsNowhere(tokens []pdfToken) bool {
 	destination := arrayOf(tokens, "/Dest")
 	if destination == nil {
@@ -318,7 +336,7 @@ func (s *settler) leadsNowhere(tokens []pdfToken) bool {
 		action := valueOf(tokens, "/A")
 		uri := slices.IndexFunc(action, func(t pdfToken) bool { return t.hasPrefix("(") })
 
-		return uri > 0 && action[uri-1].is("/URI") && s.isDocument(literal(action[uri].text))
+		return uri > 0 && action[uri-1].is("/URI") && s.settleURI(action[uri])
 	}
 
 	if s.links.pages == nil {

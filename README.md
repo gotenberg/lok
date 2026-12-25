@@ -153,6 +153,8 @@ The hidden sheets of a spreadsheet stay out of the PDF, even those with a print 
 
 In a spreadsheet, `PageRanges` numbers the pages that print: with `SinglePageSheets`, `"2"` is the second of the sheets left once the hidden, unselected and empty ones are out. A link to a page or a sheet that is left out keeps its text and leads nowhere. The others lead to the page of their target, except those LibreOffice does not tell the target of: on the ordinary pages of a spreadsheet, or in a presentation with hidden slides, a link to a page whose number in the document is past the page count of the PDF.
 
+A relative link to a file stays relative: `other.docx` is the file of that name beside the PDF, and never shows the folder the document was converted in. A link to a place the document does not have keeps its text and leads nowhere. An absolute link to a file stays as it is, unless the file is in the folder of the document, or `ExportLinksRelativeFsys` is set.
+
 ```go
 opts.Sheets = []string{"Budget", "2026"} // or by position, from 1:
 opts.SheetNumbers = []int{1, 3}
