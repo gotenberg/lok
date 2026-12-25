@@ -21,6 +21,14 @@ var (
 	// lok accepts.
 	ErrInvalidLocale = errors.New("invalid locale")
 
+	// ErrInvalidPageSetup indicates that a margin or a fit of [Options] is out
+	// of range, or that a fit is combined with [Options.SinglePageSheets].
+	ErrInvalidPageSetup = errors.New("invalid page setup")
+
+	// ErrMarginsTooLarge indicates that the margins of [Options] leave no room
+	// for the content on a page of the document.
+	ErrMarginsTooLarge = errors.New("margins too large")
+
 	// ErrSaveFailed indicates that a document could not be saved.
 	ErrSaveFailed = errors.New("failed to save document")
 

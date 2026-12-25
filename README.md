@@ -80,7 +80,7 @@ A successful response lists in `fontsMissing` the font families the document ask
 
 `pageCount` is the number of pages `pageRanges` numbers: the pages of a text document, or the slides or drawing pages, hidden slides included. It is left out for a spreadsheet, and for a text document exported with `skipEmptyPages`, which numbers only the pages it keeps. `hiddenSlides` lists the 1-based numbers of a presentation's hidden slides: the export leaves them out unless `exportHiddenSlides`, and fails when `pageRanges` selects only hidden slides. A request with `"countPages": true` answers with both without exporting, so `outputPath` can be left out. A caller can then split a long document into several exports, each with its own `pageRanges`, so that LibreOffice holds the pictures of one part at a time.
 
-A failed request also carries a `code`, so you can branch on it without parsing `error`: `invalid_request`, `invalid_password` (LibreOffice rejected the password given for an encrypted document), `load_failed`, `save_failed`, `office_destroyed`, `panic` or `unknown`.
+A failed request also carries a `code`, so you can branch on it without parsing `error`: `invalid_request`, `invalid_password` (LibreOffice rejected the password given for an encrypted document), `margins_too_large` (the margins leave no room for the content on a page), `load_failed`, `save_failed`, `office_destroyed`, `panic` or `unknown`.
 
 ```json
 {
@@ -131,15 +131,22 @@ if len(report.FontsMissing) > 0 {
 }
 ```
 
-`Options` configures the export: page orientation and paper size, page ranges, PDF/A conformance, image quality, watermark, and viewer preferences. `DefaultOptions` follows LibreOffice's own defaults, but leaves comments and the blank pages Writer inserts as they are (`ExportNotes` and `SkipEmptyPages` off). `BuildFilterOptions` sends every option, so LibreOffice's defaults never apply.
+`Options` configures the export: page orientation, paper size and margins, fit of the sheets to a number of pages, page ranges, PDF/A conformance, image quality, watermark, and viewer preferences. `DefaultOptions` follows LibreOffice's own defaults, but leaves comments and the blank pages Writer inserts as they are (`ExportNotes` and `SkipEmptyPages` off). `BuildFilterOptions` sends every option, so LibreOffice's defaults never apply.
 
 `Locale` takes a BCP 47 language tag such as `en-AU` or `de-DE` and formats the document's locale-dependent content with it: built-in date, number and currency formats, date fields, and the fallback paper size of a document that sets none. Empty follows the system locale, as `soffice` does. LibreOfficeKit applies a language to the whole process and keeps it, so lok puts the system locale back before a load without one; that costs one empty spreadsheet load, only after a load that set a language.
+
+`MarginTop`, `MarginRight`, `MarginBottom` and `MarginLeft` set the distance from the edges of the page to its content, in 1/100 mm, for spreadsheets and text documents. A nil side keeps the document's own margin, and 0 is a margin. A header or a footer that no longer fits moves toward the edge, then pushes the content: it never overlaps it. Margins that leave no room for the content fail with `ErrMarginsTooLarge`. `FitToPagesWide` and `FitToPagesTall` shrink each sheet of a spreadsheet to print on at most that many pages across and down. LibreOffice shrinks no further than 10%, so a very large sheet can take more.
+
+```go
+opts.MarginTop = new(1000)   // 10 mm
+opts.FitToPagesWide = new(1) // one page across, as many down as needed
+```
 
 > [!WARNING]
 > Calling `Close` (or `Lifecycle.Close`) is optional and usually best skipped: LibreOffice's `destroy()` can crash the Go runtime on shutdown (it installs signal handlers without `SA_ONSTACK`). Prefer letting process exit reclaim resources, or run with `GODEBUG=asyncpreemptoff=1`.
 
 > [!NOTE]
-> Page geometry (`Landscape`, `PaperFormat`, `PaperWidth`/`PaperHeight`) is applied by a Basic macro, which LibreOfficeKit cannot do through a UNO dispatch. `Init` creates a private user profile, establishes it with a one-time `soffice` run, installs the macro, and removes the profile on `Close`. Documents load with macro execution on at LibreOffice's "very high" security level and no trusted location, so their own macros don't run unless `EnableMacros` is set: since LibreOffice 26.8.2, a load with macros off blocks every macro, this one included. LibreOffice queues a document's load event instead of firing it, so with `EnableMacros` lok processes that queue right after the load, and the macros bound to the event run before export.
+> Page geometry (`Landscape`, `PaperFormat`, `PaperWidth`/`PaperHeight`, the margins and the fit to pages) is applied by a Basic macro, which LibreOfficeKit cannot do through a UNO dispatch. `Init` creates a private user profile, establishes it with a one-time `soffice` run, installs the macro, and removes the profile on `Close`. Documents load with macro execution on at LibreOffice's "very high" security level and no trusted location, so their own macros don't run unless `EnableMacros` is set: since LibreOffice 26.8.2, a load with macros off blocks every macro, this one included. LibreOffice queues a document's load event instead of firing it, so with `EnableMacros` lok processes that queue right after the load, and the macros bound to the event run before export.
 
 ### Lifecycle
 

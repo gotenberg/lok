@@ -27,6 +27,10 @@ type Office struct {
 	closed         bool
 	managedProfile string
 
+	// profileDir is the absolute path of the user profile, where the
+	// preparation macro writes its report.
+	profileDir string
+
 	// localeSet reports that the process locale may differ from the system
 	// locale: LibreOfficeKit sets it to en-US at startup, and on every load
 	// with a Language option.
@@ -39,6 +43,9 @@ const (
 	updateIndexesEnv = "LOK_UPDATE_INDEXES"
 	calcHeaderEnv    = "LOK_DISABLE_CALC_HEADER"
 	showChangesEnv   = "LOK_SHOW_CHANGES"
+	marginsEnv       = "LOK_MARGINS"
+	fitToPagesEnv    = "LOK_FIT_TO_PAGES"
+	pageSetupEnv     = "LOK_PAGE_SETUP_REPORT"
 )
 
 // fontMappingsEnv names the file the font-tracking macro writes its recording
@@ -47,7 +54,8 @@ const fontMappingsEnv = "LOK_FONT_MAPPINGS"
 
 // preparation lists the document changes the preparation macro applies before
 // export. width and height are in 1/100 mm; 0 keeps the document's current
-// size.
+// size. margins and fitToPages are the parameters [marginsParameter] and
+// [fitToPagesParameter] return; empty ones keep the document's own.
 type preparation struct {
 	landscape         bool
 	width             int
@@ -55,6 +63,8 @@ type preparation struct {
 	updateIndexes     bool
 	disableCalcHeader bool
 	showChanges       bool
+	margins           string
+	fitToPages        string
 }
 
 // Init loads LibreOffice from the given program directory and returns an
@@ -79,7 +89,7 @@ func Init(programPath string) (*Office, error) {
 		return nil, err
 	}
 
-	return &Office{internal: internal, managedProfile: profileDir, localeSet: true}, nil
+	return &Office{internal: internal, managedProfile: profileDir, profileDir: profileDir, localeSet: true}, nil
 }
 
 // InitWithUserProfile loads LibreOffice with a custom user profile directory.
@@ -100,7 +110,13 @@ func InitWithUserProfile(programPath, profilePath string) (*Office, error) {
 		return nil, err
 	}
 
-	return &Office{internal: internal, localeSet: true}, nil
+	// The macro does not resolve a relative path.
+	profileDir, err := filepath.Abs(profilePath)
+	if err != nil {
+		return nil, fmt.Errorf("%w: resolving profile path: %w", ErrInitFailed, err)
+	}
+
+	return &Office{internal: internal, profileDir: profileDir, localeSet: true}, nil
 }
 
 // initWithProfile installs the geometry macro into profileDir and initializes
@@ -154,13 +170,32 @@ func (o *Office) Close() {
 
 // prepareDocument runs the preparation macro on the currently loaded
 // document. These changes are not reachable through a UNO dispatch in headless
-// LibreOfficeKit, so a Basic macro applies them through the UNO API.
+// LibreOfficeKit, so a Basic macro applies them through the UNO API. It returns
+// [ErrMarginsTooLarge] when the margins leave no room on a page.
 func (o *Office) prepareDocument(p preparation) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
 	if o.closed {
 		return ErrOfficeDestroyed
+	}
+
+	// A macro returns nothing to LibreOfficeKit, so it writes how the page
+	// setup went to a file. The profile holds it, as [CountPages] has no output
+	// directory.
+	var reportPath string
+	if p.margins != "" || p.fitToPages != "" {
+		report, err := os.CreateTemp(o.profileDir, "lok-page-setup-*.txt")
+		if err != nil {
+			return fmt.Errorf("%w: preparing document: %w", ErrSaveFailed, err)
+		}
+
+		reportPath = report.Name()
+		defer func() { _ = os.Remove(reportPath) }()
+
+		if err := report.Close(); err != nil {
+			return fmt.Errorf("%w: preparing document: %w", ErrSaveFailed, err)
+		}
 	}
 
 	// The macro reads its parameters from the environment. Set them only for the
@@ -171,6 +206,9 @@ func (o *Office) prepareDocument(p preparation) error {
 		setEnv(updateIndexesEnv, macroFlag(p.updateIndexes)),
 		setEnv(calcHeaderEnv, macroFlag(p.disableCalcHeader)),
 		setEnv(showChangesEnv, macroFlag(p.showChanges)),
+		setEnv(marginsEnv, p.margins),
+		setEnv(fitToPagesEnv, p.fitToPages),
+		setEnv(pageSetupEnv, reportPath),
 	}
 
 	err := o.internal.RunMacro(profile.MacroURL)
@@ -183,7 +221,16 @@ func (o *Office) prepareDocument(p preparation) error {
 		return fmt.Errorf("%w: preparing document: %w", ErrSaveFailed, err)
 	}
 
-	return nil
+	if reportPath == "" {
+		return nil
+	}
+
+	report, err := os.ReadFile(reportPath)
+	if err != nil {
+		return fmt.Errorf("%w: preparing document: %w", ErrSaveFailed, err)
+	}
+
+	return pageSetupError(string(report))
 }
 
 // exportTrackingFonts runs export while LibreOffice records which fonts it

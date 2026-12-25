@@ -116,3 +116,51 @@ func TestFailure_InvalidLocale(t *testing.T) {
 		t.Errorf("code = %q, want %q", got, codeInvalidRequest)
 	}
 }
+
+// TestBuildOptsFromRequest_PageSetup pins that a long-running request keeps an
+// absent margin or page count nil, and passes an explicit 0 through.
+func TestBuildOptsFromRequest_PageSetup(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+		// want holds the top, right, bottom and left margins, then the pages
+		// across and down.
+		want [6]*int
+	}{
+		{"absent", `{}`, [6]*int{}},
+		{"zeros", `{"marginTop":0,"marginRight":0,"marginBottom":0,"marginLeft":0,"fitToPagesWide":0,"fitToPagesTall":0}`, [6]*int{new(0), new(0), new(0), new(0), new(0), new(0)}},
+		{"every field", `{"marginTop":1,"marginRight":2,"marginBottom":3,"marginLeft":4,"fitToPagesWide":5,"fitToPagesTall":6}`, [6]*int{new(1), new(2), new(3), new(4), new(5), new(6)}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var req longRunningRequest
+			if err := json.Unmarshal([]byte(tt.line), &req); err != nil {
+				t.Fatalf("decoding %s: %v", tt.line, err)
+			}
+
+			opts := buildOptsFromRequest(req)
+
+			assertOptionalInt(t, "MarginTop", opts.MarginTop, tt.want[0])
+			assertOptionalInt(t, "MarginRight", opts.MarginRight, tt.want[1])
+			assertOptionalInt(t, "MarginBottom", opts.MarginBottom, tt.want[2])
+			assertOptionalInt(t, "MarginLeft", opts.MarginLeft, tt.want[3])
+			assertOptionalInt(t, "FitToPagesWide", opts.FitToPagesWide, tt.want[4])
+			assertOptionalInt(t, "FitToPagesTall", opts.FitToPagesTall, tt.want[5])
+		})
+	}
+}
+
+// TestFailure_PageSetup pins the codes of the page setup errors: an option out
+// of range is an invalid request, margins too large for the document have their
+// own code.
+func TestFailure_PageSetup(t *testing.T) {
+	for err, want := range map[error]string{
+		lok.ErrInvalidPageSetup: codeInvalidRequest,
+		lok.ErrMarginsTooLarge:  codeMarginsTooLarge,
+	} {
+		if got := failure(err).Code; got != want {
+			t.Errorf("failure(%v).Code = %q, want %q", err, got, want)
+		}
+	}
+}

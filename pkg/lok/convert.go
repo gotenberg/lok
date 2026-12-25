@@ -14,13 +14,15 @@ import (
 // prepares it through a Basic macro, because LibreOfficeKit cannot change a
 // document through a UNO dispatch in headless mode: it hides tracked changes
 // unless [Options.ShowTrackedChanges] is set, and applies page geometry
-// (landscape, paper format and size), index refresh and the Calc header
-// suppression when requested. It exports to PDF with the filter options built
-// from opts.
+// (landscape, paper format and size, then margins, then fit to pages), index
+// refresh and the Calc header suppression when requested. It exports to PDF
+// with the filter options built from opts.
 //
-// It rejects an invalid [Options.Locale] with [ErrInvalidLocale] before
-// loading. A conversion without a locale is not affected by an earlier one
-// that set it. See [Office.LoadDocumentWithOptions].
+// It rejects an invalid [Options.Locale] with [ErrInvalidLocale], and margins
+// or a fit out of range with [ErrInvalidPageSetup], before loading. Margins
+// that leave no room on a page fail with [ErrMarginsTooLarge]. A conversion
+// without a locale is not affected by an earlier one that set it. See
+// [Office.LoadDocumentWithOptions].
 //
 // A .csv input (any case) loads with [DefaultCSVFilterOptions] when
 // [Options.FilterOptions] is empty. Other formats get no filter options by
@@ -93,6 +95,10 @@ func open(office *Office, inputPath string, opts Options) (doc *Document, done f
 		return nil, nil, err
 	}
 
+	if err := validatePageSetup(opts); err != nil {
+		return nil, nil, err
+	}
+
 	if opts.FilterOptions == "" && strings.EqualFold(filepath.Ext(inputPath), ".csv") {
 		opts.FilterOptions = DefaultCSVFilterOptions
 	}
@@ -119,6 +125,8 @@ func open(office *Office, inputPath string, opts Options) (doc *Document, done f
 		updateIndexes:     opts.UpdateIndexes,
 		disableCalcHeader: opts.DisableCalcHeader,
 		showChanges:       opts.ShowTrackedChanges,
+		margins:           marginsParameter(opts),
+		fitToPages:        fitToPagesParameter(opts),
 	})
 	if err != nil {
 		done()

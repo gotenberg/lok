@@ -37,9 +37,10 @@ const (
 // Most fields map directly to UNO filter properties passed to saveAs via
 // [BuildFilterOptions]. Several fields are handled separately by the
 // conversion layer:
-//   - Landscape, PaperFormat, PaperWidth, PaperHeight, UpdateIndexes,
-//     DisableCalcHeader, ShowTrackedChanges: applied to the document by a
-//     Basic macro before export. See [Convert].
+//   - Landscape, PaperFormat, PaperWidth, PaperHeight, MarginTop,
+//     MarginRight, MarginBottom, MarginLeft, FitToPagesWide, FitToPagesTall,
+//     UpdateIndexes, DisableCalcHeader, ShowTrackedChanges: applied to the
+//     document by a Basic macro before export. See [Convert].
 //   - Password: answers the document-password request on load.
 //   - EnableMacros, FilterOptions, Locale: passed as document load options.
 type Options struct {
@@ -107,6 +108,42 @@ type Options struct {
 	// PaperHeight sets the custom paper height in 1/100mm. Only used when
 	// PaperFormat is [PaperFormatUser]. Not a filter option.
 	PaperHeight int
+
+	// MarginTop sets the distance from the top edge of the page to its content
+	// in 1/100mm, on every page of a spreadsheet or a text document. Nil keeps
+	// the document's own margin, and 0 is a margin. A header stays where it is
+	// while it fits in the margin. It moves toward the edge otherwise, and the
+	// content starts below it when the edge is not enough. Presentations and
+	// drawings have no margins. [Convert] rejects a negative margin with
+	// [ErrInvalidPageSetup], and margins that leave no room for the content
+	// with [ErrMarginsTooLarge]. Not a filter option.
+	MarginTop *int
+
+	// MarginRight sets the right margin as MarginTop sets the top one: the
+	// outer one in a document with mirrored margins. Not a filter option.
+	MarginRight *int
+
+	// MarginBottom sets the bottom margin as MarginTop sets the top one, with
+	// the footer in place of the header. Not a filter option.
+	MarginBottom *int
+
+	// MarginLeft sets the left margin as MarginRight sets the right one: the
+	// inner one in a document with mirrored margins. Not a filter option.
+	MarginLeft *int
+
+	// FitToPagesWide shrinks each sheet of a spreadsheet to print on at most
+	// that many pages across, from 1 to 32767. It never enlarges a sheet, and
+	// replaces the scale and the fit of the document. When FitToPagesTall is
+	// set too, the smaller scale wins. LibreOffice shrinks no further than 10%,
+	// so a larger sheet takes more pages. Nil takes as many pages as the sheet
+	// needs, or keeps the document's setup when FitToPagesTall is nil too.
+	// [Convert] rejects a count out of range, or together with
+	// SinglePageSheets, with [ErrInvalidPageSetup]. Not a filter option.
+	FitToPagesWide *int
+
+	// FitToPagesTall shrinks each sheet of a spreadsheet to print on at most
+	// that many pages down, as FitToPagesWide does across. Not a filter option.
+	FitToPagesTall *int
 
 	// ExportFormFields preserves PDF form fields in the output.
 	// Defaults to false, matching LibreOffice.

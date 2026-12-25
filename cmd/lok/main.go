@@ -146,6 +146,12 @@ func defineFlags() *cliOptions {
 	flag.IntVar(&opts.paperFormat, "paper-format", -1, "Paper format (0=A3, 1=A4, 2=A5, 3=B4, 4=B5, 5=Letter, 6=Legal, 7=Tabloid, 8=User)")
 	flag.IntVar(&o.PaperWidth, "paper-width", 0, "Custom paper width in 1/100mm (requires --paper-format 8)")
 	flag.IntVar(&o.PaperHeight, "paper-height", 0, "Custom paper height in 1/100mm (requires --paper-format 8)")
+	flag.Func("margin-top", "Distance from the top edge of the page to its content in `1/100mm` (unset=the document's own, 0=none)", setOptionalInt(&o.MarginTop))
+	flag.Func("margin-right", "Distance from the right edge of the page to its content in `1/100mm` (unset=the document's own, 0=none)", setOptionalInt(&o.MarginRight))
+	flag.Func("margin-bottom", "Distance from the bottom edge of the page to its content in `1/100mm` (unset=the document's own, 0=none)", setOptionalInt(&o.MarginBottom))
+	flag.Func("margin-left", "Distance from the left edge of the page to its content in `1/100mm` (unset=the document's own, 0=none)", setOptionalInt(&o.MarginLeft))
+	flag.Func("fit-to-pages-wide", "Shrink each sheet to print on at most that many `pages` across (unset=as many as it needs)", setOptionalInt(&o.FitToPagesWide))
+	flag.Func("fit-to-pages-tall", "Shrink each sheet to print on at most that many `pages` down (unset=as many as it needs)", setOptionalInt(&o.FitToPagesTall))
 
 	// Document commands.
 	flag.BoolVar(&o.UpdateIndexes, "update-indexes", false, "Rebuild TOC and indexes before export")
@@ -293,6 +299,12 @@ type longRunningRequest struct {
 	PaperFormat                     *int    `json:"paperFormat,omitempty"`
 	PaperWidth                      *int    `json:"paperWidth,omitempty"`
 	PaperHeight                     *int    `json:"paperHeight,omitempty"`
+	MarginTop                       *int    `json:"marginTop,omitempty"`
+	MarginRight                     *int    `json:"marginRight,omitempty"`
+	MarginBottom                    *int    `json:"marginBottom,omitempty"`
+	MarginLeft                      *int    `json:"marginLeft,omitempty"`
+	FitToPagesWide                  *int    `json:"fitToPagesWide,omitempty"`
+	FitToPagesTall                  *int    `json:"fitToPagesTall,omitempty"`
 	UpdateIndexes                   *bool   `json:"updateIndexes,omitempty"`
 	DisableCalcHeader               *bool   `json:"disableCalcHeader,omitempty"`
 	ShowTrackedChanges              *bool   `json:"showTrackedChanges,omitempty"`
@@ -362,6 +374,7 @@ type longRunningResponse struct {
 const (
 	codeInvalidRequest  = "invalid_request"
 	codeInvalidPassword = "invalid_password"
+	codeMarginsTooLarge = "margins_too_large"
 	codeLoadFailed      = "load_failed"
 	codeSaveFailed      = "save_failed"
 	codeOfficeDestroyed = "office_destroyed"
@@ -375,8 +388,10 @@ func failure(err error) longRunningResponse {
 	code := codeUnknown
 
 	switch {
-	case errors.Is(err, lok.ErrInvalidLocale):
+	case errors.Is(err, lok.ErrInvalidLocale), errors.Is(err, lok.ErrInvalidPageSetup):
 		code = codeInvalidRequest
+	case errors.Is(err, lok.ErrMarginsTooLarge):
+		code = codeMarginsTooLarge
 	case errors.Is(err, lok.ErrInvalidPassword):
 		code = codeInvalidPassword
 	case errors.Is(err, lok.ErrLoadFailed):
@@ -500,6 +515,12 @@ func buildOptsFromRequest(req longRunningRequest) lok.Options {
 	}
 	setInt(&opts.PaperWidth, req.PaperWidth)
 	setInt(&opts.PaperHeight, req.PaperHeight)
+	opts.MarginTop = req.MarginTop
+	opts.MarginRight = req.MarginRight
+	opts.MarginBottom = req.MarginBottom
+	opts.MarginLeft = req.MarginLeft
+	opts.FitToPagesWide = req.FitToPagesWide
+	opts.FitToPagesTall = req.FitToPagesTall
 
 	// Document commands.
 	setBool(&opts.UpdateIndexes, req.UpdateIndexes)
