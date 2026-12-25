@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <script:module xmlns:script="http://openoffice.org/2000/script" script:name="LokGeometry" script:language="StarBasic">
+&apos; The longest side of a page, in 1/100 mm. LibreOffice multiplies it by 100, in
+&apos; twips: on 32 bits, more than 378.8 m overflows.
+Const MAX_PAGE_SIDE = 37800000
+
 &apos; Prepares the loaded document(s) before PDF export. LibreOfficeKit cannot
 &apos; mutate a document through a UNO dispatch in headless mode, so this UNO macro
 &apos; does it directly. Parameters arrive through environment variables:
@@ -133,7 +137,15 @@ Sub Prepare
         Next j
       End If
     End If
-    If bCount And HasUnoInterfaces(oDoc, &quot;com.sun.star.sheet.XSpreadsheetDocument&quot;) Then sCount = CStr(oDoc.getRendererCount(oDoc, Array()))
+    If bCount And HasUnoInterfaces(oDoc, &quot;com.sun.star.sheet.XSpreadsheetDocument&quot;) Then
+      sCount = CStr(oDoc.getRendererCount(oDoc, Array()))
+      If sPages &lt;&gt; &quot;&quot; And Environ(&quot;LOK_EMBEDS_DOCUMENT&quot;) &lt;&gt; &quot;1&quot; And CLng(sCount) &gt; UBound(Split(sPages, &quot;,&quot;)) + 1 Then
+        &apos; A sheet is longer than the pages. Only a 64-bit LibreOffice can hold
+        &apos; longer ones: on 32 bits, the count still tells of several for a sheet.
+        SetPageSides(oDoc, 500000000)
+        sCount = CStr(oDoc.getRendererCount(oDoc, Array()))
+      End If
+    End If
   Loop
   If Environ(&quot;LOK_PAGE_SETUP_REPORT&quot;) &lt;&gt; &quot;&quot; Then WriteFile(Environ(&quot;LOK_PAGE_SETUP_REPORT&quot;), sReport &amp; Chr(10) &amp; sPages &amp; Chr(10) &amp; sCount)
 End Sub
@@ -644,25 +656,36 @@ Sub TurnOff(oObject, sName)
   If oObject.getPropertySetInfo().hasPropertyByName(sName) Then oObject.setPropertyValue(sName, False)
 End Sub
 
-&apos; Makes an ordinary export print each sheet whole, at its size, from the corner
-&apos; of a page of its own. A link of a PDF leads to a page of the ordinary export,
-&apos; even with a single page for each sheet: Convert can then tell the sheet and the
-&apos; place. No page of a style is seen: a single page takes the size of its sheet.
+&apos; Makes an ordinary export print each sheet whole, at a tenth of its size, from
+&apos; the corner of a page of its own. A link of a PDF leads to a page of the
+&apos; ordinary export, even with a single page for each sheet: Convert can then tell
+&apos; the sheet and the place. No page of a style is seen: a single page takes the
+&apos; size of its sheet.
 Sub SetSheetPages(oDoc, sheets)
-  &apos; 5 km, which hold all the rows and columns of a sheet.
-  Const PAGE_SIDE = 500000000
   Dim oStyles, i, names, values
   &apos; LibreOffice breaks the sheets into pages again after each change: the large
   &apos; page comes first, as it has the fewest breaks.
+  &apos; The smallest scale makes it hold 3.78 km of rows. Convert knows the scale.
   names = Array(&quot;Height&quot;, &quot;Width&quot;, &quot;PageScale&quot;, &quot;HeaderIsOn&quot;, &quot;FooterIsOn&quot;, &quot;CenterHorizontally&quot;, &quot;CenterVertically&quot;, &quot;TopMargin&quot;, &quot;BottomMargin&quot;, &quot;LeftMargin&quot;, &quot;RightMargin&quot;)
-  values = Array(PAGE_SIDE, PAGE_SIDE, 100, False, False, False, False, 0, 0, 0, 0)
+  values = Array(MAX_PAGE_SIDE, MAX_PAGE_SIDE, 10, False, False, False, False, 0, 0, 0, 0)
   oStyles = oDoc.StyleFamilies.getByName(&quot;PageStyles&quot;)
   For i = 0 To oStyles.Count - 1
     If oStyles.getByIndex(i).isInUse() Then oStyles.getByIndex(i).setPropertyValues(names, values)
   Next i
-  &apos; A single page shows more than the print range of its sheet.
+  &apos; A single page shows more than the print range of its sheet, and ignores its
+  &apos; page breaks.
   For i = 0 To UBound(sheets)
+    oDoc.Sheets.getByIndex(i).removeAllManualPageBreaks()
     If UBound(oDoc.Sheets.getByIndex(i).getPrintAreas()) &gt;= 0 Then oDoc.Sheets.getByIndex(i).setPrintAreas(Array())
+  Next i
+End Sub
+
+&apos; Sets the size of the pages that are in use.
+Sub SetPageSides(oDoc, nSide)
+  Dim oStyles, i
+  oStyles = oDoc.StyleFamilies.getByName(&quot;PageStyles&quot;)
+  For i = 0 To oStyles.Count - 1
+    If oStyles.getByIndex(i).isInUse() Then oStyles.getByIndex(i).setPropertyValues(Array(&quot;Height&quot;, &quot;Width&quot;), Array(nSide, nSide))
   Next i
 End Sub
 
@@ -716,9 +739,6 @@ End Sub
 Function SetMargins(oDoc, margins, sheets) As String
   &apos; About the height of a line of text: no page shows a whole one with less.
   Const MIN_ROOM = 500
-  &apos; 5 km: LibreOffice breaks the sheets into pages again after each change, and
-  &apos; keeps every break, up to a million a sheet when little room is left.
-  Const PAGE_SIDE = 500000000
   Dim styles, oStyle, i, k, bText, bMeasure, bPrints, hf, sides, names, room, bSet, nTaken
   SetMargins = &quot;ok&quot;
   If Not HasPageStyles(oDoc) Then Exit Function
@@ -744,7 +764,9 @@ Function SetMargins(oDoc, margins, sheets) As String
           If oStyle.getPropertyValue(hf(k) &amp; &quot;Height&quot;) &gt;= nHeight(i) Then oStyle.setPropertyValue(hf(k) &amp; &quot;IsOn&quot;, False)
         End If
       Next k
-      oStyle.Height = PAGE_SIDE
+      &apos; LibreOffice breaks the sheets into pages again after each change, and
+      &apos; keeps every break, up to a million a sheet when little room is left.
+      oStyle.Height = MAX_PAGE_SIDE
     End If
     SetSides(oDoc, oStyle, margins, bText)
     For k = 0 To 1
@@ -794,7 +816,7 @@ Function SetMargins(oDoc, margins, sheets) As String
       If Not bSet Then
         bPrints = bText
         If Not bText Then
-          oStyle.Width = PAGE_SIDE
+          oStyle.Width = MAX_PAGE_SIDE
           bPrints = StylePrints(oDoc, oStyle.Name, sheets)
         End If
         If bPrints Then

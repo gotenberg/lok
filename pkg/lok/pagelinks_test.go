@@ -58,9 +58,10 @@ func TestSettleLinks(t *testing.T) {
 		"page left out":           {"/Dest[3 0 R/FitR 0 0 9 9]", Options{}, pageLinks{pages: []int{0, 1}}, ""},
 		"page not counted":        {"/Dest[5 0 R/FitR 0 0 9 9]", Options{}, pageLinks{pages: []int{0, 1}}, ""},
 		"no page known":           {"/Dest[3 0 R/FitR 0 0 9 9]", Options{}, pageLinks{pages: []int{}}, ""},
-		"page of another height":  {"/Dest[3 0 R/XYZ 4 7 0]", Options{}, pageLinks{pages: []int{2}, fromTop: true}, "/Dest[4 0 R/XYZ 4 17 0]"},
-		"page of larger units":    {"/Dest[3 0 R/XYZ 4 -90 0]", Options{}, pageLinks{pages: []int{3}, fromTop: true}, "/Dest[5 0 R/XYZ 2 14950 0]"},
-		"same page, larger units": {"/Dest[5 0 R/XYZ 4 14900 0]", Options{}, pageLinks{pages: []int{1, 2, 3}, fromTop: true}, "/Dest[5 0 R/XYZ 2 14950 0]"},
+		"page of another height":  {"/Dest[3 0 R/XYZ 4 7 0]", Options{}, pageLinks{pages: []int{2}, scale: 1}, "/Dest[4 0 R/XYZ 8 14 0]"},
+		"page of larger units":    {"/Dest[3 0 R/XYZ 4 -90 0]", Options{}, pageLinks{pages: []int{3}, scale: 1}, "/Dest[5 0 R/XYZ 4 14900 0]"},
+		"same page, larger units": {"/Dest[5 0 R/XYZ 4 14900 0]", Options{}, pageLinks{pages: []int{1, 2, 3}, scale: 1}, "/Dest[5 0 R/XYZ 4 14900 0]"},
+		"scaled page":             {"/Dest[3 0 R/XYZ 4 7 0]", Options{}, pageLinks{pages: []int{1}, scale: 10}, "/Dest[3 0 R/XYZ 80 -50 0]"},
 	}
 
 	for name, tc := range tests {
@@ -180,9 +181,10 @@ func TestExportLinks(t *testing.T) {
 		"every sheet kept":         {SpreadsheetDocument, Options{}, "1,2", nil, pageSetup{}, nil, nil},
 		"sheet left out":           {SpreadsheetDocument, Options{}, "1,0", nil, pageSetup{}, nil, &pageLinks{}},
 		"sheet pages":              {SpreadsheetDocument, Options{PageRanges: "2-"}, "", nil, pageSetup{pages: 3}, nil, &pageLinks{pages: []int{0, 1, 2}}},
-		"single pages":             {SpreadsheetDocument, Options{SinglePageSheets: true}, "1,0,1,1", nil, single, []int{1, 3, 4}, &pageLinks{pages: []int{1, 3, 4}, fromTop: true}},
-		"single pages, range":      {SpreadsheetDocument, Options{SinglePageSheets: true, PageRanges: "2"}, "", nil, single, []int{3}, &pageLinks{pages: []int{0, 3, 0}, fromTop: true}},
-		"sheet on several pages":   {SpreadsheetDocument, Options{SinglePageSheets: true}, "", nil, pageSetup{sheetPages: []int{1}, pages: 2}, []int{1}, &pageLinks{pages: []int{}, fromTop: true}},
+		"single pages":             {SpreadsheetDocument, Options{SinglePageSheets: true}, "1,0,1,1", nil, single, []int{1, 3, 4}, &pageLinks{pages: []int{1, 3, 4}, scale: 10}},
+		"single pages, range":      {SpreadsheetDocument, Options{SinglePageSheets: true, PageRanges: "2"}, "", nil, single, []int{3}, &pageLinks{pages: []int{0, 3, 0}, scale: 10}},
+		"sheet on several pages":   {SpreadsheetDocument, Options{SinglePageSheets: true}, "", nil, pageSetup{sheetPages: []int{1}, pages: 2}, []int{1}, &pageLinks{pages: []int{}, scale: 10}},
+		"single pages, embedded":   {SpreadsheetDocument, Options{SinglePageSheets: true, AddOriginalDocumentAsStream: true}, "", nil, single, []int{1, 3, 4}, &pageLinks{pages: []int{1, 3, 4}, scale: 1}},
 	}
 
 	for name, tc := range tests {

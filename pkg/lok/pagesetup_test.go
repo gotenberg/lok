@@ -2,6 +2,7 @@ package lok
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -69,7 +70,7 @@ func TestPageSetupParameters(t *testing.T) {
 		{"every margin", func(o *Options) {
 			o.MarginTop, o.MarginRight, o.MarginBottom, o.MarginLeft = new(1), new(2), new(3), new(4)
 		}, "1,2,3,4", ""},
-		{"a margin past the macro's integers", func(o *Options) { o.MarginLeft = new(1 << 40) }, ",,,100000000", ""},
+		{"a margin past the macro's integers", func(o *Options) { o.MarginLeft = new(math.MaxInt) }, ",,,10000000", ""},
 		{"fit across", func(o *Options) { o.FitToPagesWide = new(2) }, "", "2,0"},
 		{"fit down", func(o *Options) { o.FitToPagesTall = new(3) }, "", "0,3"},
 	}

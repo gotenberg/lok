@@ -12,8 +12,8 @@ const maxFitToPages = 32767
 
 // maxMargin caps the margins the preparation macro receives, in 1/100 mm. No
 // page is that large, so a capped margin fails like the one it stands for, and
-// the sums of the macro stay within its 32-bit integers.
-const maxMargin = 100_000_000
+// two of them fit the longest page of the macro, MAX_PAGE_SIDE.
+const maxMargin = 10_000_000
 
 // pageSetupDone and pageSetupNoRoom start the report the preparation macro
 // writes about the page setup.

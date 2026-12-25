@@ -22,11 +22,15 @@ type pageLinks struct {
 	// one ends all of them.
 	pages []int
 
-	// fromTop tells that LibreOffice places a link from the top of the page it
-	// counts, in points, even where the page it leads to has another height or
-	// counts in larger units.
-	fromTop bool
+	// scale is not 0 when LibreOffice places a link from the top of the page it
+	// counts, even where the page it leads to has another height or counts in
+	// larger units. It is then the points of the page for each one it writes.
+	scale float64
 }
+
+// sheetPagesScale undoes the page scale of 10% that the preparation macro gives
+// sheets to print on a page of their own.
+const sheetPagesScale = 10
 
 // exportLinks returns how to settle the links of an export, or nil when it
 // leaves nothing out. sheets is what [sheetsParameter] returned, count and
@@ -54,7 +58,12 @@ func exportLinks(kind DocumentType, opts Options, sheets string, count int, hidd
 		}
 	case SpreadsheetDocument:
 		if len(kept) > 0 {
-			links := &pageLinks{pages: []int{}, fromTop: true}
+			links := &pageLinks{pages: []int{}, scale: sheetPagesScale}
+
+			// The macro leaves the sheets of an embedded document as they are.
+			if opts.AddOriginalDocumentAsStream {
+				links.scale = 1
+			}
 
 			// Without a page for each sheet, the count tells nothing.
 			if setup.pages == len(setup.sheetPages) {
@@ -353,10 +362,13 @@ func (s *settler) leadsNowhere(tokens []pdfToken) bool {
 		s.replace(destination[0], destination[2], fmt.Sprintf("%d 0 R", s.numbers[to]))
 	}
 
-	if s.links.fromTop && (to != from || s.units[to] > 1) && len(destination) > 5 && destination[3].is("/XYZ") {
+	// LibreOffice divides the place by the unit of the last page, whichever page
+	// the link leads to.
+	scale := s.links.scale * s.units[len(s.units)-1] / s.units[to]
+	if s.links.scale != 0 && (to != from || scale != 1) && len(destination) > 5 && destination[3].is("/XYZ") {
 		x, y := destination[4], destination[5]
-		s.replace(x, x, number(x.number()/s.units[to]))
-		s.replace(y, y, number(s.heights[to]-(s.heights[from]-y.number())/s.units[to]))
+		s.replace(x, x, number(x.number()*scale))
+		s.replace(y, y, number(s.heights[to]-(s.heights[from]-y.number())*scale))
 	}
 
 	return false

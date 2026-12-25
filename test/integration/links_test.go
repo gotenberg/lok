@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -273,39 +275,90 @@ func TestLinks_Files(t *testing.T) {
 	}
 }
 
-// TestLinks_SheetPosition pins that a link to a cell of a sheet on a single page
-// leads to the place of that cell, below ordinary pages of rows.
+// TestLinks_SheetPosition pins that a link leads to its cell on the single page of
+// a sheet, however long or wide the sheet is.
 func TestLinks_SheetPosition(t *testing.T) {
-	opts := lok.DefaultOptions()
-	opts.SinglePageSheets = true
+	filled := func(count int) string {
+		return strings.Repeat(`<table:table-row><table:table-cell office:value-type="string"><text:p>row</text:p></table:table-cell></table:table-row>`, count)
+	}
 
-	rows := strings.Repeat(`<table:table-row><table:table-cell office:value-type="string"><text:p>row</text:p></table:table-cell></table:table-row>`, 299)
-	out := convertFixture(t, writeFixture(t, "rows.fods", `<?xml version="1.0" encoding="UTF-8"?>
+	// A number stays in its cell, where a text would run past the last column.
+	wide := `<table:table-row><table:table-cell office:value-type="string"><text:p>row</text:p></table:table-cell><table:table-cell table:number-columns-repeated="16382"/><table:table-cell office:value-type="float" office:value="1"><text:p>1</text:p></table:table-cell></table:table-row>`
+
+	tests := []struct {
+		name, target, rows string
+
+		// after holds the rows of a sheet after the one of the target.
+		after string
+
+		// column and row count the columns and the rows before the target.
+		column, row int
+		only64Bit   bool
+	}{
+		{name: "short", target: "A300", rows: filled(300), row: 299},
+		{name: "page breaks", target: "A300", rows: `<table:table-column/><table:table-column table:style-name="column"/>` + filled(100) + strings.Replace(filled(200), "<table:table-row>", `<table:table-row table:style-name="row">`, 1), row: 299},
+		// The last sheet counts in larger units than points.
+		{name: "short before a long one", target: "A300", rows: filled(300), after: filled(2000), row: 299},
+		// Two million points: LibreOffice needs a page scale to place it.
+		{name: "long", target: "A200000", rows: filled(1) + `<table:table-row table:number-rows-repeated="199998"><table:table-cell/></table:table-row>` + filled(1), row: 199999},
+		{name: "every row", target: "A1048576", rows: filled(1) + `<table:table-row table:number-rows-repeated="1048574"><table:table-cell/></table:table-row>` + filled(1), row: 1048575, only64Bit: true},
+		{name: "every column", target: "XFD1", rows: wide, column: 16383},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.only64Bit && strconv.IntSize == 32 {
+				t.Skip("a 32-bit LibreOffice has no page that long")
+			}
+
+			opts := lok.DefaultOptions()
+			opts.SinglePageSheets = true
+
+			out := convertFixture(t, writeFixture(t, "rows.fods", `<?xml version="1.0" encoding="UTF-8"?>
 <office:document `+odfNamespaces+` xmlns:xlink="http://www.w3.org/1999/xlink" office:mimetype="application/vnd.oasis.opendocument.spreadsheet">
+<office:automatic-styles>
+<style:style style:name="row" style:family="table-row"><style:table-row-properties fo:break-before="page"/></style:style>
+<style:style style:name="column" style:family="table-column"><style:table-column-properties fo:break-before="page"/></style:style>
+</office:automatic-styles>
 <office:body><office:spreadsheet>
-<table:table table:name="Index"><table:table-row><table:table-cell office:value-type="string"><text:p><text:a xlink:href="#Rows.A300">last</text:a></text:p></table:table-cell></table:table-row></table:table>
-<table:table table:name="Rows">`+rows+`<table:table-row><table:table-cell office:value-type="string"><text:p>last</text:p></table:table-cell></table:table-row></table:table>
+<table:table table:name="Index"><table:table-row><table:table-cell office:value-type="string"><text:p><text:a xlink:href="#Rows.`+tt.target+`">target</text:a></text:p></table:table-cell></table:table-row></table:table>
+<table:table table:name="Rows">`+tt.rows+`</table:table>
+<table:table table:name="After"><table:table-row><table:table-cell/></table:table-row>`+tt.after+`</table:table>
 </office:spreadsheet></office:body>
 </office:document>`), opts)
 
-	content, err := os.ReadFile(out)
-	if err != nil {
-		t.Fatal(err)
-	}
+			content, err := os.ReadFile(out)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	_, link, _ := bytes.Cut(content, []byte("/Subtype/Link"))
+			_, link, _ := bytes.Cut(content, []byte("/Subtype/Link"))
 
-	var page, generation int
-	var x, y float64
+			var page, generation int
+			var x, y float64
 
-	_, destination, _ := bytes.Cut(link, []byte("/Dest["))
-	if _, err := fmt.Sscanf(string(destination), "%d %d R/XYZ %f %f", &page, &generation, &x, &y); err != nil {
-		t.Fatalf("reading the destination of %.200q: %v", link, err)
-	}
+			_, destination, _ := bytes.Cut(link, []byte("/Dest["))
+			if _, err := fmt.Sscanf(string(destination), "%d %d R/XYZ %f %f", &page, &generation, &x, &y); err != nil {
+				t.Fatalf("reading the destination of %.200q: %v", link, err)
+			}
 
-	// Rows are about 13 points high, and their heights are rounded.
-	if y < 6 || y > 20 {
-		t.Errorf("the link leads %.1f points above the bottom, want the top of the last row", y)
+			var left, bottom, width, height float64
+
+			_, object, _ := bytes.Cut(content, fmt.Appendf(nil, "\n%d 0 obj", page))
+			_, box, _ := bytes.Cut(object, []byte("/MediaBox["))
+			if _, err := fmt.Sscanf(string(box), "%f %f %f %f", &left, &bottom, &width, &height); err != nil {
+				t.Fatalf("reading the size of page %d: %v", page, err)
+			}
+
+			// The rows and the columns of a sheet have the same size, which
+			// LibreOffice rounds.
+			wantX := width * float64(tt.column) / float64(tt.column+1)
+			wantY := height / float64(tt.row+1)
+
+			if math.Abs(x-wantX) > width/500 || math.Abs(y-wantY) > max(1, height/500) {
+				t.Errorf("the link leads to %.1f, %.1f of a page of %.1f x %.1f, want %.1f, %.1f", x, y, width, height, wantX, wantY)
+			}
+		})
 	}
 }
 

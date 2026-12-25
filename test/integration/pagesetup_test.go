@@ -486,7 +486,7 @@ func TestPageSetup_MarginsTooLarge(t *testing.T) {
 			"kept side": func(o *lok.Options) { o.MarginTop = new(28000) },
 			// LibreOffice stores this one as 0.
 			"wrapping":   func(o *lok.Options) { o.MarginTop = new(115600) },
-			"very large": func(o *lok.Options) { o.MarginTop = new(1 << 40) },
+			"very large": func(o *lok.Options) { o.MarginTop = new(math.MaxInt) },
 		} {
 			t.Run(name+" "+side, func(t *testing.T) {
 				opts := lok.DefaultOptions()

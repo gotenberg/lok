@@ -252,7 +252,7 @@ func FuzzRewritePDF(f *testing.F) {
 			"keepPages":          func(path string) error { return keepPages(path, []int{2}) },
 			"keepPages in order": func(path string) error { return keepPages(path, []int{2, 1}) },
 			"settleLinks": func(path string) error {
-				return settleLinks(path, "/work/a.odp", Options{}, pageLinks{pages: []int{2, 1}, fromTop: true})
+				return settleLinks(path, "/work/a.odp", Options{}, pageLinks{pages: []int{2, 1}, scale: 1})
 			},
 		} {
 			path := filepath.Join(t.TempDir(), "document.pdf")
