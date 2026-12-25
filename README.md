@@ -54,6 +54,14 @@ lok \
 
 Run `lok --help` for the full list of flags (page geometry, PDF export filter, viewer preferences).
 
+`--output-format` saves an Office document instead of a PDF: `xlsx` for a spreadsheet, `docx` for a text document, `pptx` for a presentation. It upgrades a legacy file, such as an `.xls`:
+
+```bash
+lok --input-path input.xls --output-path output.xlsx --output-format xlsx
+```
+
+Such a save keeps the document as it is, tracked changes included. The load options, the page geometry, `--update-indexes` and `--disable-calc-header` still apply. The other options configure the PDF export and have no effect. A format that does not match the document, such as `xlsx` for a text document, fails.
+
 By default, each run uses a private temporary LibreOffice user profile. `--user-profile-path` points LibreOffice at a directory you control instead, and lok leaves it in place on exit. Seed `<dir>/user/registrymodifications.xcu` beforehand to apply LibreOffice settings, for example a proxy or `BlockUntrustedRefererLinks`.
 
 ### Long-running mode
@@ -72,7 +80,9 @@ lok --long-running --libreoffice-program-path /usr/lib/libreoffice/program
 { "success": true }
 ```
 
-A successful response lists in `fontsMissing` the font families the document asks for that LibreOffice did not have and drew with another font. A metric-compatible replacement, such as Carlito for Calibri, keeps the layout and is not listed. An entry can be a `;`-separated list when the document names one, such as `Batang;바탕`. Single-shot mode prints the same list as a warning on stderr.
+A request takes the same options as the flags, in camel case, such as `outputFormat` for `--output-format`.
+
+A successful response lists in `fontsMissing` the font families the document asks for that LibreOffice did not have and drew with another font. A metric-compatible replacement, such as Carlito for Calibri, keeps the layout and is not listed. An entry can be a `;`-separated list when the document names one, such as `Batang;바탕`. Single-shot mode prints the same list as a warning on stderr. A response to a request with an `outputFormat` other than `pdf` leaves out `fontsMissing`, `pageCount` and `hiddenSlides`.
 
 ```json
 { "success": true, "fontsMissing": ["Minion Pro"] }

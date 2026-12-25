@@ -109,6 +109,29 @@ func TestBuildOptsFromRequest_Locale(t *testing.T) {
 	}
 }
 
+// TestBuildOptsFromRequest_OutputFormat pins that a long-running request sets
+// the output format, and that an absent one keeps PDF.
+func TestBuildOptsFromRequest_OutputFormat(t *testing.T) {
+	for line, want := range map[string]string{`{}`: "", `{"outputFormat":"xlsx"}`: "xlsx"} {
+		var req longRunningRequest
+		if err := json.Unmarshal([]byte(line), &req); err != nil {
+			t.Fatalf("decoding %s: %v", line, err)
+		}
+
+		if got := buildOptsFromRequest(req).OutputFormat; got != want {
+			t.Errorf("%s: OutputFormat = %q, want %q", line, got, want)
+		}
+	}
+}
+
+// TestFailure_InvalidOutputFormat pins that an unknown output format is the
+// caller's mistake, not a save failure.
+func TestFailure_InvalidOutputFormat(t *testing.T) {
+	if got := failure(lok.ValidateOutputFormat("exe")).Code; got != codeInvalidRequest {
+		t.Errorf("code = %q, want %q", got, codeInvalidRequest)
+	}
+}
+
 // TestFailure_InvalidLocale pins that an invalid locale is the caller's
 // mistake, not a load failure.
 func TestFailure_InvalidLocale(t *testing.T) {

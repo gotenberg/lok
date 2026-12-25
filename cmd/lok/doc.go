@@ -1,4 +1,5 @@
-// Lok converts documents to PDF using LibreOfficeKit.
+// Lok converts documents to PDF using LibreOfficeKit. It also saves them as
+// .xlsx, .docx or .pptx with --output-format.
 //
 // Single-shot mode (default):
 //

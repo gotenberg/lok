@@ -113,6 +113,9 @@ func TestCLI_LongRunningFailureCodes(t *testing.T) {
 	requests := strings.Join([]string{
 		`not json`,
 		`{"inputPath":"` + filepath.Join(dir, "missing.docx") + `","outputPath":"` + filepath.Join(dir, "a.pdf") + `"}`,
+		`{"inputPath":"` + input + `","outputPath":"` + filepath.Join(dir, "a.exe") + `","outputFormat":"exe"}`,
+		`{"inputPath":"` + input + `","outputPath":"` + filepath.Join(dir, "a.xlsx") + `","outputFormat":"xlsx"}`,
+		`{"inputPath":"` + input + `","outputPath":"` + filepath.Join(dir, "b.docx") + `","outputFormat":"docx"}`,
 		`{"inputPath":"` + input + `","outputPath":"` + filepath.Join(dir, "b.pdf") + `"}`,
 	}, "\n") + "\n"
 
@@ -136,6 +139,9 @@ func TestCLI_LongRunningFailureCodes(t *testing.T) {
 	want := []longRunningResponse{
 		{Code: "invalid_request"},
 		{Code: "load_failed"},
+		{Code: "invalid_request"},
+		{Code: "save_failed"},
+		{Success: true},
 		{Success: true},
 	}
 

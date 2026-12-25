@@ -6,7 +6,8 @@ import (
 	"strings"
 )
 
-// Convert loads a document, applies [Options], and exports to PDF. The office
+// Convert loads a document, applies [Options], and exports to PDF, or saves to
+// the Office format [Options.OutputFormat] names. The office
 // must be initialized via [Init]. The caller is responsible for serializing
 // calls to Convert if needed (e.g., via an external queue or supervisor).
 //
@@ -20,7 +21,8 @@ import (
 //
 // It rejects an invalid [Options.Locale] with [ErrInvalidLocale] before
 // loading. A conversion without a locale is not affected by an earlier one
-// that set it. See [Office.LoadDocumentWithOptions].
+// that set it. See [Office.LoadDocumentWithOptions]. It also rejects an
+// invalid [Options.OutputFormat], with [ErrInvalidOutputFormat].
 //
 // A .csv input (any case) loads with [DefaultCSVFilterOptions] when
 // [Options.FilterOptions] is empty. Other formats get no filter options by
@@ -28,7 +30,8 @@ import (
 //
 // The returned [Report] lists the font families the document asks for that
 // LibreOffice drew with another font, and the pages [Options.PageRanges]
-// numbers.
+// numbers. It is empty when [Options.OutputFormat] is not PDF: such a save
+// neither draws the document nor numbers its pages.
 //
 // Its working files go beside outputPath, and it removes them when it returns:
 // a process killed during the export leaves none outside that directory.
@@ -39,7 +42,7 @@ func Convert(office *Office, inputPath, outputPath string, opts Options) (Report
 	// scroll position, truncating everything above and to the left of it. Load
 	// a copy with that position reset to the top-left cell instead.
 	// See https://github.com/gotenberg/gotenberg/issues/1222.
-	if opts.SinglePageSheets {
+	if opts.SinglePageSheets && savesPDF(opts) {
 		sanitized := resetCalcScrollPosition(inputPath, outputDir)
 		if sanitized != inputPath {
 			defer func() { _ = os.Remove(sanitized) }()
@@ -54,10 +57,15 @@ func Convert(office *Office, inputPath, outputPath string, opts Options) (Report
 
 	defer done()
 
+	if !savesPDF(opts) {
+		// Only the PDF filter reads the JSON filter options.
+		return Report{}, doc.SaveAs(outputPath, opts.OutputFormat, "")
+	}
+
 	filterOptions := BuildFilterOptions(opts)
 
 	fontsMissing, err := office.exportTrackingFonts(outputDir, func() error {
-		return doc.SaveAs(outputPath, "pdf", filterOptions)
+		return doc.SaveAs(outputPath, outputFormatPDF, filterOptions)
 	})
 	if err != nil {
 		return Report{}, err
@@ -93,6 +101,10 @@ func open(office *Office, inputPath string, opts Options) (doc *Document, done f
 		return nil, nil, err
 	}
 
+	if err := ValidateOutputFormat(opts.OutputFormat); err != nil {
+		return nil, nil, err
+	}
+
 	if opts.FilterOptions == "" && strings.EqualFold(filepath.Ext(inputPath), ".csv") {
 		opts.FilterOptions = DefaultCSVFilterOptions
 	}
@@ -118,7 +130,9 @@ func open(office *Office, inputPath string, opts Options) (doc *Document, done f
 		height:            g.height,
 		updateIndexes:     opts.UpdateIndexes,
 		disableCalcHeader: opts.DisableCalcHeader,
-		showChanges:       opts.ShowTrackedChanges,
+		// Hiding the changes accepts them, which an Office document would
+		// lose for good.
+		showChanges: opts.ShowTrackedChanges || !savesPDF(opts),
 	})
 	if err != nil {
 		done()

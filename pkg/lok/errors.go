@@ -21,6 +21,10 @@ var (
 	// lok accepts.
 	ErrInvalidLocale = errors.New("invalid locale")
 
+	// ErrInvalidOutputFormat indicates that [Options.OutputFormat] is not a
+	// format lok saves to.
+	ErrInvalidOutputFormat = errors.New("invalid output format")
+
 	// ErrSaveFailed indicates that a document could not be saved.
 	ErrSaveFailed = errors.New("failed to save document")
 

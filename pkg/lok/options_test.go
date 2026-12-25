@@ -719,3 +719,19 @@ func TestValidateLocale(t *testing.T) {
 		}
 	}
 }
+
+// TestValidateOutputFormat pins the formats lok saves to, in lower case and
+// without a dot.
+func TestValidateOutputFormat(t *testing.T) {
+	for _, format := range []string{"", "pdf", "docx", "pptx", "xlsx"} {
+		if err := ValidateOutputFormat(format); err != nil {
+			t.Errorf("ValidateOutputFormat(%q) = %v, want nil", format, err)
+		}
+	}
+
+	for _, format := range []string{"xls", "html", "XLSX", ".xlsx", " xlsx", "xlsx:Calc MS Excel 2007 XML"} {
+		if err := ValidateOutputFormat(format); !errors.Is(err, ErrInvalidOutputFormat) {
+			t.Errorf("ValidateOutputFormat(%q) = %v, want ErrInvalidOutputFormat", format, err)
+		}
+	}
+}

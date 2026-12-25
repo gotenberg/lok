@@ -123,7 +123,7 @@ func defineFlags() *cliOptions {
 
 	// Required.
 	flag.StringVar(&opts.inputPath, "input-path", "", "Path to the input document")
-	flag.StringVar(&opts.outputPath, "output-path", "", "Path for the output PDF")
+	flag.StringVar(&opts.outputPath, "output-path", "", "Path for the output file")
 	flag.StringVar(&opts.programPath, "libreoffice-program-path", "/usr/lib/libreoffice/program", "LibreOffice program directory")
 	flag.StringVar(&opts.userProfilePath, "user-profile-path", "", "LibreOffice user profile directory, kept on exit (default: a private temporary profile)")
 
@@ -134,6 +134,8 @@ func defineFlags() *cliOptions {
 	// Defaults from lok.DefaultOptions().
 	defaults := lok.DefaultOptions()
 	o := &opts.lokOpts
+
+	flag.StringVar(&o.OutputFormat, "output-format", defaults.OutputFormat, "Output format: pdf, xlsx, docx or pptx (empty: pdf)")
 
 	// Document load options.
 	flag.StringVar(&o.Password, "password", "", "Document open password")
@@ -285,6 +287,7 @@ type longRunningRequest struct {
 	CountPages bool `json:"countPages,omitempty"`
 
 	// All Options fields are optional overrides.
+	OutputFormat                    *string `json:"outputFormat,omitempty"`
 	Password                        *string `json:"password,omitempty"` //nolint:gosec // document open password, not a credential
 	EnableMacros                    *bool   `json:"enableMacros,omitempty"`
 	FilterOptions                   *string `json:"filterOptions,omitempty"`
@@ -375,7 +378,7 @@ func failure(err error) longRunningResponse {
 	code := codeUnknown
 
 	switch {
-	case errors.Is(err, lok.ErrInvalidLocale):
+	case errors.Is(err, lok.ErrInvalidLocale), errors.Is(err, lok.ErrInvalidOutputFormat):
 		code = codeInvalidRequest
 	case errors.Is(err, lok.ErrInvalidPassword):
 		code = codeInvalidPassword
@@ -486,6 +489,8 @@ func buildOptsFromRequest(req longRunningRequest) lok.Options {
 			*dst = *src
 		}
 	}
+
+	setString(&opts.OutputFormat, req.OutputFormat)
 
 	// Load options.
 	setString(&opts.Password, req.Password)

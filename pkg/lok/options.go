@@ -42,7 +42,18 @@ const (
 //     Basic macro before export. See [Convert].
 //   - Password: answers the document-password request on load.
 //   - EnableMacros, FilterOptions, Locale: passed as document load options.
+//   - OutputFormat: selects the format saveAs writes.
 type Options struct {
+	// OutputFormat selects the format [Convert] writes: "pdf", or "xlsx" for a
+	// spreadsheet, "docx" for a text document and "pptx" for a presentation.
+	// Empty means "pdf". Every format but PDF saves the document as it is: it
+	// keeps tracked changes whatever ShowTrackedChanges says, and only the
+	// load options, the page geometry, UpdateIndexes and DisableCalcHeader
+	// apply. The other options configure the PDF export and have no effect.
+	// [Convert] rejects any other value with [ErrInvalidOutputFormat]. Not a
+	// filter option.
+	OutputFormat string
+
 	// Landscape sets the page orientation to landscape before export.
 	// Not a filter option.
 	Landscape bool
@@ -500,6 +511,25 @@ func ValidateLocale(locale string) error {
 	}
 
 	return fmt.Errorf("%w: %q", ErrInvalidLocale, locale)
+}
+
+// outputFormatPDF is the format an empty [Options.OutputFormat] selects.
+const outputFormatPDF = "pdf"
+
+// savesPDF reports whether opts writes a PDF rather than an Office document.
+func savesPDF(opts Options) bool {
+	return opts.OutputFormat == "" || opts.OutputFormat == outputFormatPDF
+}
+
+// ValidateOutputFormat returns [ErrInvalidOutputFormat] when format is neither
+// empty nor a format [Options.OutputFormat] accepts.
+func ValidateOutputFormat(format string) error {
+	switch format {
+	case "", outputFormatPDF, "docx", "pptx", "xlsx":
+		return nil
+	default:
+		return fmt.Errorf("%w: %q", ErrInvalidOutputFormat, format)
+	}
 }
 
 // loadParameter returns the value options sets for name, the way
