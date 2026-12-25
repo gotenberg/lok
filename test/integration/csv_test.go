@@ -85,6 +85,40 @@ func TestCSV_FilterOptionsOverride(t *testing.T) {
 	}
 }
 
+// TestCSV_StatedSeparator pins that a first line that names the separator of the
+// file does not print, whatever the encoding, and that its separator applies
+// unless the options give others.
+func TestCSV_StatedSeparator(t *testing.T) {
+	tests := []struct {
+		name, file, text, separators string
+		want                         []string
+	}{
+		{"semicolon", "text.csv", "sep=;\r\nab;c,d\r\n", "", []string{"ab", "c,d"}},
+		{"carriage return", "text.csv", "sep=#\rab#c,d\r", "", []string{"ab", "c,d"}},
+		{"quotes", "text.csv", "\"sep=#\"\nab#c,d\n", "", []string{"ab", "c,d"}},
+		{"tab-separated", "text.tsv", "sep=;\nab;c\n", "", []string{"ab", "c"}},
+		{"other separators", "text.csv", "sep=;\nab;c,d\n", ",", []string{"ab;c", "d"}},
+		{"UTF-8 with a mark", "text.csv", "\xef\xbb\xbfsep=#\nab#c,d\n", "", []string{"ab", "c,d"}},
+		{"UTF-16", "text.csv", "\xff\xfes\x00e\x00p\x00=\x00#\x00\n\x00a\x00b\x00#\x00c\x00,\x00d\x00", "", []string{"ab", "c,d"}},
+		{"Windows-1252", "text.csv", "sep=\xa7\nD\xe9j\xe0\xa7c,d\n", "", []string{"Déjà", "c,d"}},
+		{"a value", "text.csv", "sep=1\nab,c\n", "", []string{"sep=1", "ab", "c"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := lok.DefaultOptions()
+			opts.CSVSeparators = tt.separators
+			opts.DisableCalcHeader = true
+
+			// The footer comes first.
+			want := append([]string{"Page", "1"}, tt.want...)
+			if got := strings.Fields(convertText(t, tt.file, tt.text, opts)); !slices.Equal(got, want) {
+				t.Errorf("the PDF text is %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 // convertText writes a file of this name and content, converts it, and returns
 // the text of the PDF.
 func convertText(t *testing.T, name, content string, opts lok.Options) string {

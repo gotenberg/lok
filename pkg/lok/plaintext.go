@@ -1,12 +1,14 @@
 package lok
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/gotenberg/lok/pkg/lok/internal/charset"
@@ -56,10 +58,60 @@ func validateCSVOptions(opts Options) error {
 	return nil
 }
 
+// sepPrefix opens the line in which a CSV names its separator.
+const sepPrefix = "sep="
+
+// maxSepLine is the length of the longest such line in characters, with its
+// quotes and the start of its line end.
+const maxSepLine = len(sepPrefix) + 4
+
+// statedSeparator returns the separator that the first line of text names, 0
+// when it names none.
+//
+// Excel reads a first line "sep=;" as the separator of the file and does not
+// show it: exports write it for the readers whose list separator is not
+// theirs. The line holds one character after the equals sign and nothing else,
+// in quotes or not, sep in any case. A letter or a digit there is a value
+// ("sep=1"), and so is a longer line ("sep=;x"): both print.
+func statedSeparator(text string) rune {
+	line := text
+	if i := strings.IndexAny(text, "\r\n"); i >= 0 {
+		line = text[:i]
+	}
+
+	if n := len(line); n > 1 && line[0] == '"' && line[n-1] == '"' {
+		line = line[1 : n-1]
+	}
+
+	if len(line) <= len(sepPrefix) || !strings.EqualFold(line[:len(sepPrefix)], sepPrefix) {
+		return 0
+	}
+
+	r, size := utf8.DecodeRuneInString(line[len(sepPrefix):])
+	if len(sepPrefix)+size != len(line) || r == '"' || r == utf8.RuneError ||
+		unicode.IsLetter(r) || unicode.IsDigit(r) || (unicode.IsControl(r) && r != '\t') {
+		return 0
+	}
+
+	return r
+}
+
 // csvFilterOptions returns the import filter token of a CSV with the encoding
-// c. See [DefaultCSVFilterOptions] for its positions.
-func csvFilterOptions(opts Options, path string, c charset.Charset) string {
+// c, whose first line states a separator unless stated is 0. See
+// [DefaultCSVFilterOptions] for its positions.
+func csvFilterOptions(opts Options, path string, c charset.Charset, stated rune) string {
+	firstRow := "1"
+	if stated != 0 {
+		firstRow = "2"
+	}
+
 	separators := opts.CSVSeparators
+
+	// LibreOffice finds no separator above U+FFFF: see [validateCSVOptions].
+	if separators == "" && stated != 0 && stated <= 0xFFFF {
+		separators = string(stated)
+	}
+
 	if separators == "" {
 		separators = defaultCSVSeparators
 		if strings.EqualFold(filepath.Ext(path), ".tsv") {
@@ -77,7 +129,7 @@ func csvFilterOptions(opts Options, path string, c charset.Charset) string {
 		formats = textColumns()
 	}
 
-	return strings.Join([]string{strings.Join(codes, "/"), "34", csvCharset(c), "1", formats, "0", "false", "true", "true", "false"}, ",")
+	return strings.Join([]string{strings.Join(codes, "/"), "34", csvCharset(c), firstRow, formats, "0", "false", "true", "true", "false"}, ",")
 }
 
 // textColumns returns the cell formats that import every column as text, format
@@ -169,7 +221,15 @@ func readText(inputPath, dir string, opts Options) (path string, _ Options, remo
 	}
 
 	if csv {
-		opts.FilterOptions = csvFilterOptions(opts, inputPath, detected)
+		// Four bytes hold a character of any encoding, and a byte order mark.
+		head := make([]byte, 4*(maxSepLine+1))
+
+		n, err := in.ReadAt(head, 0)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return "", opts, nil, fmt.Errorf("%w: %w", ErrLoadFailed, err)
+		}
+
+		opts.FilterOptions = csvFilterOptions(opts, inputPath, detected, statedSeparator(charset.Head(head[:n], detected)))
 
 		return inputPath, opts, func() {}, nil
 	}

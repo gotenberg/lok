@@ -87,10 +87,11 @@ type Options struct {
 
 	// CSVSeparators lists the characters that separate the fields of a .csv or a
 	// .tsv input, up to eight, such as ";" or "|\t". Each one separates. Empty
-	// takes the comma, the semicolon and the tab for a .csv, and the tab for a
-	// .tsv. [Convert] rejects a double quote, a line break, a NUL and a character
-	// above U+FFFF with [ErrInvalidCSVOptions]. Not a filter option of the PDF
-	// export.
+	// takes the one that a first line such as sep=; names, else the comma, the
+	// semicolon and the tab for a .csv, and the tab for a .tsv. That line never
+	// prints, as in Excel. [Convert] rejects a double quote, a line break, a NUL
+	// and a character above U+FFFF with [ErrInvalidCSVOptions]. Not a filter
+	// option of the PDF export.
 	CSVSeparators string
 
 	// CSVAsText prints each value of a .csv or a .tsv input as it is written,
@@ -411,10 +412,11 @@ type Options struct {
 // (https://wiki.documentfoundation.org/Documentation/DevGuide/Spreadsheet_Documents#Filter_Options_for_the_CSV_Filter):
 //
 //  1. Field separators as decimal ASCII codes joined by "/": 44 (comma), 59
-//     (semicolon) and 9 (tab).
+//     (semicolon) and 9 (tab), or the one the first line names. See
+//     [Options.CSVSeparators].
 //  2. Text delimiter: 34 (").
 //  3. Character set: 76 (UTF-8), or the one [Convert] finds.
-//  4. First line to import: 1.
+//  4. First line to import: 1, or 2 after a line that names the separator.
 //  5. Cell formats per column: empty, so every column is detected, or text
 //     for every column with [Options.CSVAsText].
 //  6. Language identifier: 0 (system default).

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding"
@@ -13,6 +14,7 @@ import (
 	"golang.org/x/text/encoding/korean"
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/traditionalchinese"
+	"golang.org/x/text/encoding/unicode"
 	"golang.org/x/text/transform"
 )
 
@@ -74,6 +76,24 @@ func WriteUTF8(w io.Writer, r io.Reader, c Charset) error {
 	}
 
 	return nil
+}
+
+// Head returns the text of b, the first bytes of a file with the encoding c,
+// without its byte order mark. The text is not valid UTF-8 where b cuts its last
+// character, nor past ASCII when the encoding is unknown.
+func Head(b []byte, c Charset) string {
+	enc, ok := encodings[c]
+	if c == UTF16 {
+		enc, ok = unicode.UTF16(unicode.LittleEndian, unicode.ExpectBOM), true
+	}
+
+	if ok {
+		// A decoder of this package replaces what it cannot read, and fails on
+		// nothing.
+		b, _ = enc.NewDecoder().Bytes(b)
+	}
+
+	return strings.TrimPrefix(string(b), utf8BOM)
 }
 
 func isMultiByte(c Charset) bool {

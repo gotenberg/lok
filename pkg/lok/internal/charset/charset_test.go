@@ -212,6 +212,32 @@ func TestForLocale(t *testing.T) {
 	}
 }
 
+// TestHead pins the start of a text in each kind of encoding.
+func TestHead(t *testing.T) {
+	tests := []struct {
+		name string
+		c    Charset
+		text string
+		want string
+	}{
+		{"ASCII", ASCII, "ab", "ab"},
+		{"UTF-8", UTF8, "é", "é"},
+		{"UTF-8 with a mark", UTF8BOM, "\xef\xbb\xbfé", "é"},
+		{"UTF-16, little endian", UTF16, "\xff\xfe\xe9\x00", "é"},
+		{"UTF-16, big endian", UTF16, "\xfe\xff\x00\xe9", "é"},
+		{"code page", Windows1251, "\xcc", "М"},
+		{"unknown", Unknown, "a\xcc", "a\xcc"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Head([]byte(tt.text), tt.c); got != tt.want {
+				t.Errorf("Head(%q) = %q, want %q", tt.text, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestWriteUTF8(t *testing.T) {
 	for c, text := range map[Charset]string{
 		UTF8:        "Déjà 日本",

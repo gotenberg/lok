@@ -167,7 +167,7 @@ opts.RepeatRows = new(1)        // the header row on every page
 opts.PrintGridlines = new(true)
 ```
 
-A `.csv`, `.tsv` or `.txt` file is read in UTF-8 or UTF-16 when it starts with a byte order mark, and in UTF-8 when all of it is valid UTF-8. Otherwise `Locale` tells the code page, such as Windows-1251 for `ru` or Shift_JIS for `ja`. Without such a locale, a text that looks Western is read in Windows-1252, and LibreOffice guesses for any other. `CSVSeparators` lists the characters that separate the cells: the comma, the semicolon and the tab by default, the tab alone for a `.tsv` file. `CSVAsText` prints the cells as the file has them, so that `00123` keeps its zeros and `1/2` is no date.
+A `.csv`, `.tsv` or `.txt` file is read in UTF-8 or UTF-16 when it starts with a byte order mark, and in UTF-8 when all of it is valid UTF-8. Otherwise `Locale` tells the code page, such as Windows-1251 for `ru` or Shift_JIS for `ja`. Without such a locale, a text that looks Western is read in Windows-1252, and LibreOffice guesses for any other. `CSVSeparators` lists the characters that separate the cells: the comma, the semicolon and the tab by default, the tab alone for a `.tsv` file. A first line such as `sep=;` names the separator of the file, which `CSVSeparators` replaces, and never prints. `CSVAsText` prints the cells as the file has them, so that `00123` keeps its zeros and `1/2` is no date.
 
 ```go
 opts.CSVSeparators = ";"
