@@ -104,21 +104,48 @@ func (d *Document) pages() (count int, hidden []int) {
 	}
 
 	for part := range count {
-		var info struct {
-			Visible any `json:"visible"`
-		}
-
-		// A part LibreOffice does not describe counts as visible.
-		if json.Unmarshal([]byte(d.internal.GetPartInfo(part)), &info) != nil {
-			continue
-		}
-
-		if fmt.Sprint(info.Visible) == "0" || info.Visible == false {
+		if _, visible := d.partInfo(part); !visible {
 			hidden = append(hidden, part+1)
 		}
 	}
 
 	return count, hidden
+}
+
+// sheets returns the sheets of the loaded document, none unless it is a
+// spreadsheet.
+func (d *Document) sheets() []sheet {
+	d.office.mu.Lock()
+	defer d.office.mu.Unlock()
+
+	if d.closed || d.office.closed || DocumentType(d.internal.GetType()) != SpreadsheetDocument {
+		return nil
+	}
+
+	sheets := make([]sheet, max(d.internal.GetParts(), 0))
+	for i := range sheets {
+		name, visible := d.partInfo(i)
+		sheets[i] = sheet{name: name, hidden: !visible}
+	}
+
+	return sheets
+}
+
+// partInfo returns the name of a part, a sheet or a slide, and whether it is
+// visible, as a part LibreOffice does not describe is. The caller holds the
+// office's mutex.
+func (d *Document) partInfo(part int) (name string, visible bool) {
+	var info struct {
+		Name    string `json:"name"`
+		Visible any    `json:"visible"`
+	}
+
+	err := json.Unmarshal([]byte(d.internal.GetPartInfo(part)), &info)
+	if err != nil {
+		return "", true
+	}
+
+	return info.Name, fmt.Sprint(info.Visible) != "0" && info.Visible != false
 }
 
 // IsClosed reports whether the document has been destroyed.

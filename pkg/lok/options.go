@@ -37,19 +37,27 @@ const (
 // Most fields map directly to UNO filter properties passed to saveAs via
 // [BuildFilterOptions]. Several fields are handled separately by the
 // conversion layer:
-//   - Landscape, PaperFormat, PaperWidth, PaperHeight, MarginTop,
-//     MarginRight, MarginBottom, MarginLeft, FitToPagesWide, FitToPagesTall,
-//     UpdateIndexes, DisableCalcHeader, ShowTrackedChanges: applied to the
-//     document by a Basic macro before export. See [Convert].
+//   - Landscape, PaperFormat, PaperWidth, PaperHeight, KeepPageOrientation,
+//     MarginTop, MarginRight, MarginBottom, MarginLeft, FitToPagesWide,
+//     FitToPagesTall, UpdateIndexes, DisableCalcHeader, ShowTrackedChanges,
+//     Sheets, SheetNumbers, ExportHiddenSheets: applied to the document by a
+//     Basic macro before export. See [Convert].
 //   - Password: answers the document-password request on load.
 //   - EnableMacros, FilterOptions, Locale: passed as document load options.
 type Options struct {
-	// Landscape sets the page orientation to landscape before export.
-	// Not a filter option.
+	// Landscape sets the page orientation to landscape before export. A page
+	// of a presentation or a drawing scales down to fit its turned paper, as
+	// with PaperFormat. Not a filter option.
 	Landscape bool
 
-	// PageRanges limits export to the specified pages (e.g., "1-3,5").
-	// Maps to UNO property "PageRange".
+	// PageRanges limits export to the specified pages (e.g., "1-3,5"). It
+	// numbers the slides of a presentation, hidden ones included, and the pages
+	// of the sheets that Sheets, SheetNumbers and ExportHiddenSheets select, one
+	// a sheet with SinglePageSheets. A link to a page that is left out leads
+	// nowhere.
+	// [Convert] fails with [ErrSaveFailed] when it selects no page, and, with
+	// SinglePageSheets, when it repeats one or holds something else than a
+	// range. Maps to UNO property "PageRange".
 	PageRanges string
 
 	// Password opens an encrypted document. Answers LibreOffice's password
@@ -98,7 +106,9 @@ type Options struct {
 
 	// PaperFormat sets the paper format applied to the page styles before
 	// export. Use [PaperFormatUser] with PaperWidth/PaperHeight for custom
-	// sizes. -1 means unset (default). Not a filter option.
+	// sizes. Presentations and drawings have no page styles: each of their
+	// pages scales down to fit the paper, never up, and is centered on it. -1
+	// means unset (default). Not a filter option.
 	PaperFormat PaperFormat
 
 	// PaperWidth sets the custom paper width in 1/100mm. Only used when
@@ -108,6 +118,12 @@ type Options struct {
 	// PaperHeight sets the custom paper height in 1/100mm. Only used when
 	// PaperFormat is [PaperFormatUser]. Not a filter option.
 	PaperHeight int
+
+	// KeepPageOrientation turns the paper of PaperFormat to the orientation of
+	// each page: a landscape page takes it in landscape. Otherwise every page
+	// takes the paper as it is. Landscape, which turns every page, wins. Not a
+	// filter option.
+	KeepPageOrientation bool
 
 	// MarginTop sets the distance from the top edge of the page to its content
 	// in 1/100mm, on every page of a spreadsheet or a text document. Nil keeps
@@ -168,7 +184,8 @@ type Options struct {
 	// ExportNotesPages exports notes pages (Impress).
 	ExportNotesPages bool
 
-	// ExportOnlyNotesPages exports only the notes pages.
+	// ExportOnlyNotesPages exports the notes pages without the slides,
+	// whatever ExportNotesPages says.
 	ExportOnlyNotesPages bool
 
 	// ExportNotesInMargin places notes in the page margin.
@@ -188,15 +205,35 @@ type Options struct {
 	// Maps to UNO property "IsSkipEmptyPages".
 	SkipEmptyPages bool
 
-	// AddOriginalDocumentAsStream embeds the source document in the PDF.
+	// AddOriginalDocumentAsStream embeds the source document in the PDF, with
+	// the page setup of these options. It is whole, even where the PDF leaves
+	// pages out. With SinglePageSheets, the links between sheets then stay only
+	// when each sheet that prints fits an ordinary page.
 	// Maps to UNO property "IsAddStream".
 	AddOriginalDocumentAsStream bool
 
 	// SinglePageSheets prints each spreadsheet sheet on a single page of its
 	// size, without the margins of the document. The margins set here go around
 	// the sheet, and shrink when the page would pass the 5,080 mm a PDF page can
-	// measure.
+	// measure. An empty sheet has no page: a workbook of empty sheets prints one
+	// blank page of its paper. PageRanges numbers the sheets that print.
 	SinglePageSheets bool
+
+	// Sheets prints only the sheets of a spreadsheet with these names, matched
+	// exactly, in the order of the workbook. A hidden sheet prints when it is
+	// named. [Convert] rejects a name the workbook does not have with
+	// [ErrUnknownSheet]. With SheetNumbers, the sheets of both print. Not a
+	// filter option.
+	Sheets []string
+
+	// SheetNumbers selects sheets as Sheets does, by their position in the
+	// workbook, from 1, hidden sheets counted. Not a filter option.
+	SheetNumbers []int
+
+	// ExportHiddenSheets prints the hidden sheets of a spreadsheet too. They
+	// are left out otherwise, even with a print range. It has no effect with
+	// Sheets or SheetNumbers. Not a filter option.
+	ExportHiddenSheets bool
 
 	// LosslessImageCompression uses lossless compression for images.
 	// Maps to UNO property "UseLosslessCompression".
@@ -403,7 +440,8 @@ func BuildFilterOptions(opts Options) string {
 	addBool("ExportBookmarksToPDFDestination", opts.ExportBookmarksToPdfDestination)
 	addBool("ExportPlaceholders", opts.ExportPlaceholders)
 	addBool("ExportNotes", opts.ExportNotes)
-	addBool("ExportNotesPages", opts.ExportNotesPages)
+	// LibreOffice ignores ExportOnlyNotesPages without ExportNotesPages.
+	addBool("ExportNotesPages", opts.ExportNotesPages || opts.ExportOnlyNotesPages)
 	addBool("ExportOnlyNotesPages", opts.ExportOnlyNotesPages)
 	addBool("ExportNotesInMargin", opts.ExportNotesInMargin)
 	addBool("ConvertOOoTargetToPDFTarget", opts.ConvertOooTargetToPdfTarget)
@@ -456,10 +494,40 @@ func BuildFilterOptions(opts Options) string {
 
 // geometry describes the page orientation and size to apply before export.
 // width and height are in 1/100 mm; 0 means keep the document's current size.
+// keepOrientation turns that size to the orientation of each page.
 type geometry struct {
-	landscape bool
-	width     int
-	height    int
+	landscape       bool
+	width           int
+	height          int
+	keepOrientation bool
+}
+
+// isSet reports whether g changes any page.
+func (g geometry) isSet() bool {
+	return g.landscape || g.hasPaper()
+}
+
+func (g geometry) hasPaper() bool {
+	return g.width > 0 && g.height > 0
+}
+
+// paperFor returns the size, in points, of the paper of a page of width by
+// height points.
+func (g geometry) paperFor(width, height float64) (paperWidth, paperHeight float64) {
+	if !g.hasPaper() {
+		if g.landscape {
+			return max(width, height), min(width, height)
+		}
+
+		return width, height
+	}
+
+	paperWidth, paperHeight = float64(g.width)*72/2540, float64(g.height)*72/2540
+	if g.keepOrientation && (width > height) != (paperWidth > paperHeight) {
+		return paperHeight, paperWidth
+	}
+
+	return paperWidth, paperHeight
 }
 
 // resolveGeometry derives the page geometry from [Options]. A zero geometry
@@ -477,6 +545,8 @@ func resolveGeometry(opts Options) geometry {
 	if g.landscape && g.width > 0 && g.height > 0 && g.width < g.height {
 		g.width, g.height = g.height, g.width
 	}
+
+	g.keepOrientation = opts.KeepPageOrientation && !opts.Landscape && g.hasPaper()
 
 	return g
 }

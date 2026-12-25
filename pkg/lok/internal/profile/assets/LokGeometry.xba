@@ -3,8 +3,9 @@
 &apos; Prepares the loaded document(s) before PDF export. LibreOfficeKit cannot
 &apos; mutate a document through a UNO dispatch in headless mode, so this UNO macro
 &apos; does it directly. Parameters arrive through environment variables:
-&apos;   LOK_GEOM = &quot;landscape,width,height&quot; (landscape 0/1, size in 1/100 mm,
-&apos;              0 keeps the current size).
+&apos;   LOK_GEOM = &quot;landscape,width,height,keep&quot; (landscape 0/1, size in 1/100 mm,
+&apos;              0 keeps the current size, keep 1 turns that size to the
+&apos;              orientation of each page style).
 &apos;   LOK_UPDATE_INDEXES = &quot;1&quot; refreshes fields and updates document indexes.
 &apos;   LOK_DISABLE_CALC_HEADER = &quot;1&quot; turns off spreadsheet page headers.
 &apos;   LOK_SHOW_CHANGES = &quot;0&quot; accepts tracked changes in text documents.
@@ -12,34 +13,52 @@
 &apos;              side) sets the distance from the page&apos;s edges to its content.
 &apos;   LOK_FIT_TO_PAGES = &quot;wide,tall&quot; shrinks each sheet to that many pages (0:
 &apos;              as many as the sheet needs).
-&apos;   LOK_PAGE_SETUP_REPORT = the file that receives the outcome of LOK_MARGINS
-&apos;              and LOK_FIT_TO_PAGES. LibreOfficeKit does not tell when a macro
-&apos;              stops on an error, so nothing but a file saying so is a success.
+&apos;   LOK_SHEETS = what to do with each sheet of a spreadsheet, separated by
+&apos;              commas: 0 leaves it out, 1 prints what the workbook prints of it,
+&apos;              2 prints it even when it is hidden.
+&apos;   LOK_SINGLE_PAGES = &quot;1&quot; when the export prints a page for each sheet.
+&apos;   LOK_EMBEDS_DOCUMENT = &quot;1&quot; when the PDF also holds the document, as the macro
+&apos;              leaves it: with single pages, it then changes no sheet.
+&apos;   LOK_SLIDES = whether to print each slide of a presentation or page of a
+&apos;              drawing, 1 or 0, separated by commas.
+&apos;   LOK_COUNT_PAGES = &quot;1&quot; counts the pages an ordinary export of a spreadsheet
+&apos;              has.
+&apos;   LOK_PAGE_SETUP_REPORT = the file that receives the outcome of the parameters
+&apos;              from LOK_MARGINS on: &quot;ok&quot; or the error, then on a second line the
+&apos;              sheets to print on a single page, and on a third one the count
+&apos;              of the pages. LibreOfficeKit does not tell when a macro stops on
+&apos;              an error, so nothing but a file saying so is a success.
 Sub Prepare
-  Dim geom, doIdx, noHeader, hideChanges, parts, bLand, nW, nH, hasGeom
-  Dim oEnum, oDoc, oStyles, i, oIndexes, j, oDisp, margins, fit, sReport
+  Dim geom, doIdx, noHeader, hideChanges, parts, bLand, nW, nH, bKeep, hasGeom
+  Dim oEnum, oDoc, oStyles, i, oIndexes, j, oDisp, margins, fit, sheets, slides, bCount, sReport, sPages, sCount
   geom = Environ(&quot;LOK_GEOM&quot;)
   doIdx = (Environ(&quot;LOK_UPDATE_INDEXES&quot;) = &quot;1&quot;)
   noHeader = (Environ(&quot;LOK_DISABLE_CALC_HEADER&quot;) = &quot;1&quot;)
   hideChanges = (Environ(&quot;LOK_SHOW_CHANGES&quot;) = &quot;0&quot;)
   margins = Split(Environ(&quot;LOK_MARGINS&quot;), &quot;,&quot;)
   fit = Split(Environ(&quot;LOK_FIT_TO_PAGES&quot;), &quot;,&quot;)
+  sheets = Split(Environ(&quot;LOK_SHEETS&quot;), &quot;,&quot;)
+  slides = Split(Environ(&quot;LOK_SLIDES&quot;), &quot;,&quot;)
+  bCount = (Environ(&quot;LOK_COUNT_PAGES&quot;) = &quot;1&quot;)
   sReport = &quot;ok&quot;
+  sPages = &quot;&quot;
+  sCount = &quot;&quot;
   hasGeom = False
   If geom &lt;&gt; &quot;&quot; Then
     parts = Split(geom, &quot;,&quot;)
-    If UBound(parts) &gt;= 2 Then
+    If UBound(parts) &gt;= 3 Then
       bLand = (Trim(parts(0)) = &quot;1&quot;)
       nW = CLng(parts(1))
       nH = CLng(parts(2))
+      bKeep = (Trim(parts(3)) = &quot;1&quot;)
       hasGeom = (bLand Or (nW &gt; 0 And nH &gt; 0))
     End If
   End If
-  If (Not hasGeom) And (Not doIdx) And (Not noHeader) And (Not hideChanges) And UBound(margins) &lt; 3 And UBound(fit) &lt; 1 Then Exit Sub
+  If (Not hasGeom) And (Not doIdx) And (Not noHeader) And (Not hideChanges) And UBound(margins) &lt; 3 And UBound(fit) &lt; 1 And UBound(sheets) &lt; 0 And UBound(slides) &lt; 0 And Not bCount Then Exit Sub
   oEnum = StarDesktop.Components.createEnumeration()
   Do While oEnum.hasMoreElements()
     oDoc = oEnum.nextElement()
-    If hasGeom Then SetPaper(oDoc, bLand, nW, nH)
+    If hasGeom Then SetPaper(oDoc, bLand, nW, nH, bKeep)
     If noHeader And HasUnoInterfaces(oDoc, &quot;com.sun.star.sheet.XSpreadsheetDocument&quot;) Then
       oStyles = oDoc.StyleFamilies.getByName(&quot;PageStyles&quot;)
       For i = 0 To oStyles.Count - 1
@@ -61,9 +80,26 @@ Sub Prepare
     If UBound(margins) &gt;= 3 And sReport = &quot;ok&quot; Then
       sReport = SetMargins(oDoc, margins)
       &apos; Text that takes more pages can bring another page style into use.
-      If hasGeom Then SetPaper(oDoc, bLand, nW, nH)
+      If hasGeom Then SetPaper(oDoc, bLand, nW, nH, bKeep)
     End If
     If UBound(fit) &gt;= 1 And HasUnoInterfaces(oDoc, &quot;com.sun.star.sheet.XSpreadsheetDocument&quot;) Then SetFit(oDoc, CLng(fit(0)), CLng(fit(1)))
+    If UBound(sheets) &gt;= 0 And HasUnoInterfaces(oDoc, &quot;com.sun.star.sheet.XSpreadsheetDocument&quot;) Then
+      If Environ(&quot;LOK_SINGLE_PAGES&quot;) = &quot;1&quot; Then
+        sPages = SheetsWithContent(oDoc, sheets)
+        If sPages = &quot;&quot; Then
+          HideHeaders(oDoc)
+        ElseIf Environ(&quot;LOK_EMBEDS_DOCUMENT&quot;) &lt;&gt; &quot;1&quot; Then
+          HideSheets(oDoc, sheets)
+          SetSheetPages(oDoc, sheets)
+        End If
+      End If
+      If sPages = &quot;&quot; Or Environ(&quot;LOK_EMBEDS_DOCUMENT&quot;) &lt;&gt; &quot;1&quot; Then SelectSheets(oDoc, sheets)
+    End If
+    If UBound(slides) &gt;= 0 And HasUnoInterfaces(oDoc, &quot;com.sun.star.drawing.XDrawPagesSupplier&quot;) Then
+      For i = 0 To UBound(slides)
+        If slides(i) = &quot;0&quot; Then HideShapes(oDoc.DrawPages.getByIndex(i))
+      Next i
+    End If
     If doIdx Then
       If HasUnoInterfaces(oDoc, &quot;com.sun.star.util.XRefreshable&quot;) Then oDoc.refresh()
       If HasUnoInterfaces(oDoc, &quot;com.sun.star.text.XDocumentIndexesSupplier&quot;) Then
@@ -73,8 +109,9 @@ Sub Prepare
         Next j
       End If
     End If
+    If bCount And HasUnoInterfaces(oDoc, &quot;com.sun.star.sheet.XSpreadsheetDocument&quot;) Then sCount = CStr(oDoc.getRendererCount(oDoc, Array()))
   Loop
-  If UBound(margins) &gt;= 3 Or UBound(fit) &gt;= 1 Then WriteFile(Environ(&quot;LOK_PAGE_SETUP_REPORT&quot;), sReport)
+  If Environ(&quot;LOK_PAGE_SETUP_REPORT&quot;) &lt;&gt; &quot;&quot; Then WriteFile(Environ(&quot;LOK_PAGE_SETUP_REPORT&quot;), sReport &amp; Chr(10) &amp; sPages &amp; Chr(10) &amp; sCount)
 End Sub
 
 Function HasPageStyles(oDoc) As Boolean
@@ -82,25 +119,28 @@ Function HasPageStyles(oDoc) As Boolean
   If HasUnoInterfaces(oDoc, &quot;com.sun.star.style.XStyleFamiliesSupplier&quot;) Then HasPageStyles = oDoc.StyleFamilies.hasByName(&quot;PageStyles&quot;)
 End Function
 
-&apos; Sets the orientation and the size of the page styles in use. It starts over
-&apos; while that brings other styles into use: a smaller page can push the text to
-&apos; a second page, which takes the style that follows the first one.
-Sub SetPaper(oDoc, bLand, nW, nH)
-  Dim oStyles, oStyle, i, tmp, nUsed, nBefore
+&apos; Sets the orientation and the size of the page styles in use. With bKeep, a
+&apos; landscape style takes the size in landscape and another one in portrait. It
+&apos; starts over while that brings other styles into use: a smaller page can push
+&apos; the text to a second page, which takes the style that follows the first one.
+Sub SetPaper(oDoc, bLand, nW, nH, bKeep)
+  Dim oStyles, oStyle, i, tmp, bTurned, bAgain
   If Not HasPageStyles(oDoc) Then Exit Sub
   oStyles = oDoc.StyleFamilies.getByName(&quot;PageStyles&quot;)
-  nUsed = 0
+  i = oStyles.Count
+  Dim bDone(i) As Boolean
   Do
-    nBefore = nUsed
-    nUsed = 0
+    bAgain = False
     For i = 0 To oStyles.Count - 1
       oStyle = oStyles.getByIndex(i)
-      If oStyle.isInUse() Then
-        nUsed = nUsed + 1
+      If oStyle.isInUse() And Not bDone(i) Then
+        bDone(i) = True
+        bAgain = True
         If nW &gt; 0 And nH &gt; 0 Then
-          oStyle.IsLandscape = bLand
-          oStyle.Width = nW
-          oStyle.Height = nH
+          bTurned = bKeep And ((oStyle.Width &gt; oStyle.Height) &lt;&gt; (nW &gt; nH))
+          oStyle.IsLandscape = IIf(bKeep, oStyle.Width &gt; oStyle.Height, bLand)
+          oStyle.Width = IIf(bTurned, nH, nW)
+          oStyle.Height = IIf(bTurned, nW, nH)
         ElseIf bLand Then
           If oStyle.Width &lt; oStyle.Height Then
             tmp = oStyle.Width : oStyle.Width = oStyle.Height : oStyle.Height = tmp
@@ -109,7 +149,119 @@ Sub SetPaper(oDoc, bLand, nW, nH)
         End If
       End If
     Next i
-  Loop While nUsed &gt; nBefore
+  Loop While bAgain
+End Sub
+
+&apos; Returns the numbers, from 1 and separated by commas, of the sheets that are not
+&apos; left out and hold something. An empty sheet has a page without height.
+Function SheetsWithContent(oDoc, sheets) As String
+  Dim i, j, renderer, options(0) As New com.sun.star.beans.PropertyValue
+  options(0).Name = &quot;SinglePageSheets&quot;
+  options(0).Value = True
+  For i = 0 To UBound(sheets)
+    If sheets(i) &lt;&gt; &quot;0&quot; Then
+      renderer = oDoc.getRenderer(i, oDoc, options())
+      For j = 0 To UBound(renderer)
+        If renderer(j).Name = &quot;PageSize&quot; Then
+          If renderer(j).Value.Width &gt; 2 And renderer(j).Value.Height &gt; 2 Then
+            If SheetsWithContent &lt;&gt; &quot;&quot; Then SheetsWithContent = SheetsWithContent &amp; &quot;,&quot;
+            SheetsWithContent = SheetsWithContent &amp; (i + 1)
+          End If
+        End If
+      Next j
+    End If
+  Next i
+End Function
+
+&apos; Turns off the headers and footers of a spreadsheet. The page that stands for a
+&apos; workbook of empty sheets has none, as no single page has.
+Sub HideHeaders(oDoc)
+  Dim oStyles, i
+  oStyles = oDoc.StyleFamilies.getByName(&quot;PageStyles&quot;)
+  For i = 0 To oStyles.Count - 1
+    oStyles.getByIndex(i).HeaderIsOn = False
+    oStyles.getByIndex(i).FooterIsOn = False
+  Next i
+End Sub
+
+&apos; Hides the columns of the sheets that are left out. LibreOffice writes a page
+&apos; for each of them anyway, which Convert removes: that page is then empty,
+&apos; however large the sheet. Formulas read hidden columns, but charts do not, so
+&apos; nothing changes where a sheet to print has one.
+Sub HideSheets(oDoc, sheets)
+  Dim i
+  For i = 0 To UBound(sheets)
+    If sheets(i) &lt;&gt; &quot;0&quot; Then
+      If oDoc.Sheets.getByIndex(i).Charts.Count &gt; 0 Then Exit Sub
+    End If
+  Next i
+  &apos; Convert loads the document read-only.
+  oDoc.IsChangeReadOnlyEnabled = True
+  For i = 0 To UBound(sheets)
+    If sheets(i) = &quot;0&quot; Then oDoc.Sheets.getByIndex(i).Columns.IsVisible = False
+  Next i
+  oDoc.IsChangeReadOnlyEnabled = False
+End Sub
+
+&apos; Hides what a slide or a page of a drawing shows. Convert removes that page from
+&apos; the PDF: LibreOffice then draws nothing on it, and decodes none of its
+&apos; pictures. A shape that cannot hide only takes time.
+Sub HideShapes(oPage)
+  Dim i
+  On Error Resume Next
+  For i = 0 To oPage.Count - 1
+    oPage.getByIndex(i).Visible = False
+  Next i
+  oPage.IsBackgroundVisible = False
+  oPage.IsBackgroundObjectsVisible = False
+End Sub
+
+&apos; Makes an ordinary export print each sheet whole, at its size, from the corner
+&apos; of a page of its own. A link of a PDF leads to a page of the ordinary export,
+&apos; even with a single page for each sheet: Convert can then tell the sheet and the
+&apos; place. No page of a style is seen: a single page takes the size of its sheet.
+Sub SetSheetPages(oDoc, sheets)
+  &apos; 5 km, which hold all the rows and columns of a sheet.
+  Const PAGE_SIDE = 500000000
+  Dim oStyles, i, names, values
+  &apos; LibreOffice breaks the sheets into pages again after each change: the large
+  &apos; page comes first, as it has the fewest breaks.
+  names = Array(&quot;Height&quot;, &quot;Width&quot;, &quot;PageScale&quot;, &quot;HeaderIsOn&quot;, &quot;FooterIsOn&quot;, &quot;CenterHorizontally&quot;, &quot;CenterVertically&quot;, &quot;TopMargin&quot;, &quot;BottomMargin&quot;, &quot;LeftMargin&quot;, &quot;RightMargin&quot;)
+  values = Array(PAGE_SIDE, PAGE_SIDE, 100, False, False, False, False, 0, 0, 0, 0)
+  oStyles = oDoc.StyleFamilies.getByName(&quot;PageStyles&quot;)
+  For i = 0 To oStyles.Count - 1
+    If oStyles.getByIndex(i).isInUse() Then oStyles.getByIndex(i).setPropertyValues(names, values)
+  Next i
+  &apos; A single page shows more than the print range of its sheet.
+  For i = 0 To UBound(sheets)
+    If UBound(oDoc.Sheets.getByIndex(i).getPrintAreas()) &gt;= 0 Then oDoc.Sheets.getByIndex(i).setPrintAreas(Array())
+  Next i
+End Sub
+
+&apos; Makes an ordinary export print the sheets that are not left out. A sheet stays
+&apos; in the document: formulas and charts read it.
+&apos;
+&apos; LibreOffice prints a sheet with a print range whether it is hidden or not, and
+&apos; may print no sheet without one when another has one. A range as large as the
+&apos; sheet prints what no range does. This also holds where the protection of the
+&apos; workbook forbids to show or hide a sheet.
+Sub SelectSheets(oDoc, sheets)
+  Dim i, oSheet, bRanges, bAdds
+  bRanges = False
+  bAdds = False
+  For i = 0 To UBound(sheets)
+    oSheet = oDoc.Sheets.getByIndex(i)
+    If UBound(oSheet.getPrintAreas()) &gt;= 0 Then bRanges = True
+    If sheets(i) = &quot;2&quot; Then bAdds = True
+    If sheets(i) = &quot;0&quot; Then oSheet.setPrintAreas(Array())
+  Next i
+  If Not bAdds Then Exit Sub
+  For i = 0 To UBound(sheets)
+    oSheet = oDoc.Sheets.getByIndex(i)
+    If sheets(i) = &quot;2&quot; Or (sheets(i) = &quot;1&quot; And Not bRanges) Then
+      If UBound(oSheet.getPrintAreas()) &lt; 0 Then oSheet.setPrintAreas(Array(oSheet.getRangeAddress()))
+    End If
+  Next i
 End Sub
 
 &apos; Shrinks each sheet to nWide pages across and nTall down. LibreOffice then

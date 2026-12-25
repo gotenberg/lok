@@ -146,6 +146,7 @@ func defineFlags() *cliOptions {
 	flag.IntVar(&opts.paperFormat, "paper-format", -1, "Paper format (0=A3, 1=A4, 2=A5, 3=B4, 4=B5, 5=Letter, 6=Legal, 7=Tabloid, 8=User)")
 	flag.IntVar(&o.PaperWidth, "paper-width", 0, "Custom paper width in 1/100mm (requires --paper-format 8)")
 	flag.IntVar(&o.PaperHeight, "paper-height", 0, "Custom paper height in 1/100mm (requires --paper-format 8)")
+	flag.BoolVar(&o.KeepPageOrientation, "keep-page-orientation", false, "Turn the paper to the orientation of each page (ignored with --landscape)")
 	flag.Func("margin-top", "Distance from the top edge of the page to its content in `1/100mm` (unset=the document's own, 0=none)", setOptionalInt(&o.MarginTop))
 	flag.Func("margin-right", "Distance from the right edge of the page to its content in `1/100mm` (unset=the document's own, 0=none)", setOptionalInt(&o.MarginRight))
 	flag.Func("margin-bottom", "Distance from the bottom edge of the page to its content in `1/100mm` (unset=the document's own, 0=none)", setOptionalInt(&o.MarginBottom))
@@ -162,6 +163,21 @@ func defineFlags() *cliOptions {
 	flag.StringVar(&o.PageRanges, "page-ranges", defaults.PageRanges, "Page ranges to export (e.g., \"1-3,5\")")
 	flag.BoolVar(&o.SkipEmptyPages, "skip-empty-pages", defaults.SkipEmptyPages, "Omit empty pages")
 	flag.BoolVar(&o.SinglePageSheets, "single-page-sheets", defaults.SinglePageSheets, "Print each sheet on a single page")
+	flag.Func("sheet", "Print only the sheet with that `name`, hidden or not; repeat it for more sheets (default: every visible sheet)", func(name string) error {
+		o.Sheets = append(o.Sheets, name)
+		return nil
+	})
+	flag.Func("sheet-number", "Print only the sheet with that `number`, from 1, hidden sheets counted; repeat it for more sheets", func(value string) error {
+		n, err := strconv.Atoi(value)
+		if err != nil {
+			return fmt.Errorf("parse integer: %w", err)
+		}
+
+		o.SheetNumbers = append(o.SheetNumbers, n)
+
+		return nil
+	})
+	flag.BoolVar(&o.ExportHiddenSheets, "export-hidden-sheets", defaults.ExportHiddenSheets, "Print the hidden sheets too")
 
 	// Image handling.
 	flag.BoolVar(&o.LosslessImageCompression, "lossless-image-compression", defaults.LosslessImageCompression, "Use lossless image compression")
@@ -299,6 +315,7 @@ type longRunningRequest struct {
 	PaperFormat                     *int    `json:"paperFormat,omitempty"`
 	PaperWidth                      *int    `json:"paperWidth,omitempty"`
 	PaperHeight                     *int    `json:"paperHeight,omitempty"`
+	KeepPageOrientation             *bool   `json:"keepPageOrientation,omitempty"`
 	MarginTop                       *int    `json:"marginTop,omitempty"`
 	MarginRight                     *int    `json:"marginRight,omitempty"`
 	MarginBottom                    *int    `json:"marginBottom,omitempty"`
@@ -328,6 +345,7 @@ type longRunningRequest struct {
 	SkipEmptyPages                  *bool   `json:"skipEmptyPages,omitempty"`
 	AddOriginalDocumentAsStream     *bool   `json:"addOriginalDocumentAsStream,omitempty"`
 	SinglePageSheets                *bool   `json:"singlePageSheets,omitempty"`
+	ExportHiddenSheets              *bool   `json:"exportHiddenSheets,omitempty"`
 	PDFVersion                      *int    `json:"pdfVersion,omitempty"`
 	PDFUniversalAccess              *bool   `json:"pdfUniversalAccess,omitempty"`
 	TaggedPdf                       *bool   `json:"taggedPdf,omitempty"`
@@ -353,6 +371,9 @@ type longRunningRequest struct {
 	HideViewerMenubar               *bool   `json:"hideViewerMenubar,omitempty"`
 	HideViewerToolbar               *bool   `json:"hideViewerToolbar,omitempty"`
 	HideViewerWindowControls        *bool   `json:"hideViewerWindowControls,omitempty"`
+
+	Sheets       []string `json:"sheets,omitempty"`
+	SheetNumbers []int    `json:"sheetNumbers,omitempty"`
 }
 
 // longRunningResponse is the JSON schema for stdout responses. Code classifies
@@ -375,6 +396,7 @@ const (
 	codeInvalidRequest  = "invalid_request"
 	codeInvalidPassword = "invalid_password"
 	codeMarginsTooLarge = "margins_too_large"
+	codeUnknownSheet    = "unknown_sheet"
 	codeLoadFailed      = "load_failed"
 	codeSaveFailed      = "save_failed"
 	codeOfficeDestroyed = "office_destroyed"
@@ -392,6 +414,8 @@ func failure(err error) longRunningResponse {
 		code = codeInvalidRequest
 	case errors.Is(err, lok.ErrMarginsTooLarge):
 		code = codeMarginsTooLarge
+	case errors.Is(err, lok.ErrUnknownSheet):
+		code = codeUnknownSheet
 	case errors.Is(err, lok.ErrInvalidPassword):
 		code = codeInvalidPassword
 	case errors.Is(err, lok.ErrLoadFailed):
@@ -515,6 +539,7 @@ func buildOptsFromRequest(req longRunningRequest) lok.Options {
 	}
 	setInt(&opts.PaperWidth, req.PaperWidth)
 	setInt(&opts.PaperHeight, req.PaperHeight)
+	setBool(&opts.KeepPageOrientation, req.KeepPageOrientation)
 	opts.MarginTop = req.MarginTop
 	opts.MarginRight = req.MarginRight
 	opts.MarginBottom = req.MarginBottom
@@ -548,6 +573,9 @@ func buildOptsFromRequest(req longRunningRequest) lok.Options {
 	setBool(&opts.SkipEmptyPages, req.SkipEmptyPages)
 	setBool(&opts.AddOriginalDocumentAsStream, req.AddOriginalDocumentAsStream)
 	setBool(&opts.SinglePageSheets, req.SinglePageSheets)
+	opts.Sheets = req.Sheets
+	opts.SheetNumbers = req.SheetNumbers
+	setBool(&opts.ExportHiddenSheets, req.ExportHiddenSheets)
 	setInt(&opts.PDFVersion, req.PDFVersion)
 	setBool(&opts.PDFUniversalAccess, req.PDFUniversalAccess)
 	setBool(&opts.TaggedPdf, req.TaggedPdf)

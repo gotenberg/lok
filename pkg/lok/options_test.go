@@ -412,6 +412,17 @@ func TestBuildFilterOptions_AllOptions(t *testing.T) {
 	}
 }
 
+// TestBuildFilterOptions_OnlyNotesPages pins that the notes pages alone export
+// without ExportNotesPages, which LibreOffice needs to export any.
+func TestBuildFilterOptions_OnlyNotesPages(t *testing.T) {
+	opts := DefaultOptions()
+	opts.ExportOnlyNotesPages = true
+
+	props := parseFilterJSON(t, BuildFilterOptions(opts))
+	assertProp(t, props, "ExportOnlyNotesPages", "boolean", true)
+	assertProp(t, props, "ExportNotesPages", "boolean", true)
+}
+
 // parseFilterJSON unmarshals the filter options JSON string into a map.
 func parseFilterJSON(t *testing.T, s string) map[string]map[string]any {
 	t.Helper()
@@ -488,6 +499,27 @@ func TestResolveGeometry_PaperFormatLandscape(t *testing.T) {
 	g := resolveGeometry(opts)
 	if g.width != 29700 || g.height != 21000 {
 		t.Errorf("A4 landscape = %dx%d, want 29700x21000", g.width, g.height)
+	}
+}
+
+// TestResolveGeometry_KeepPageOrientation pins that the pages keep their
+// orientation only with a paper to turn, and that Landscape wins.
+func TestResolveGeometry_KeepPageOrientation(t *testing.T) {
+	opts := DefaultOptions()
+	opts.KeepPageOrientation = true
+
+	if g := resolveGeometry(opts); g != (geometry{}) {
+		t.Errorf("without a paper: got %+v, want no geometry", g)
+	}
+
+	opts.PaperFormat = PaperFormatA4
+	if g := resolveGeometry(opts); g != (geometry{width: 21000, height: 29700, keepOrientation: true}) {
+		t.Errorf("with A4: got %+v", g)
+	}
+
+	opts.Landscape = true
+	if g := resolveGeometry(opts); g != (geometry{landscape: true, width: 29700, height: 21000}) {
+		t.Errorf("with A4 and landscape: got %+v", g)
 	}
 }
 

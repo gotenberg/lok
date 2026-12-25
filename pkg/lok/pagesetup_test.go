@@ -2,6 +2,7 @@ package lok
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -86,6 +87,31 @@ func TestPageSetupParameters(t *testing.T) {
 				t.Errorf("fitToPagesParameter() = %q, want %q", got, tt.wantFit)
 			}
 		})
+	}
+}
+
+// TestReadPageSetupReport pins the three lines of the macro's report.
+func TestReadPageSetupReport(t *testing.T) {
+	for report, want := range map[string]pageSetup{
+		"ok\n\n":      {},
+		"ok\n1,3\n":   {sheetPages: []int{1, 3}},
+		"ok\n\n12":    {pages: 12},
+		"ok\n1,3\n12": {sheetPages: []int{1, 3}, pages: 12},
+	} {
+		got, err := readPageSetupReport(report)
+		if err != nil || got.pages != want.pages || !slices.Equal(got.sheetPages, want.sheetPages) {
+			t.Errorf("readPageSetupReport(%q) = %v, %v, want %v", report, got, err, want)
+		}
+	}
+
+	for _, report := range []string{"", "ok\n1,x\n", "ok\n\nx"} {
+		if _, err := readPageSetupReport(report); !errors.Is(err, ErrSaveFailed) {
+			t.Errorf("readPageSetupReport(%q) = %v, want ErrSaveFailed", report, err)
+		}
+	}
+
+	if _, err := readPageSetupReport("no room\t21000\t29700\t0\t0\n1\n"); !errors.Is(err, ErrMarginsTooLarge) {
+		t.Errorf("readPageSetupReport(no room) = %v, want ErrMarginsTooLarge", err)
 	}
 }
 

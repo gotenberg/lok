@@ -15,13 +15,16 @@ import (
 // prepares it through a Basic macro, because LibreOfficeKit cannot change a
 // document through a UNO dispatch in headless mode: it hides tracked changes
 // unless [Options.ShowTrackedChanges] is set, and applies page geometry
-// (landscape, paper format and size, then margins, then fit to pages), index
-// refresh and the Calc header suppression when requested. It exports to PDF
-// with the filter options built from opts.
+// (landscape, paper format and size, then margins, then fit to pages), the
+// choice of the sheets, index refresh and the Calc header suppression when
+// requested. It exports to PDF with the filter options built from opts. The
+// pages of a presentation or a drawing scale down to their paper in that PDF,
+// and the links to a page or a sheet that is left out lead nowhere.
 //
 // It rejects an invalid [Options.Locale] with [ErrInvalidLocale], and margins
 // or a fit out of range with [ErrInvalidPageSetup], before loading. Margins
-// that leave no room on a page fail with [ErrMarginsTooLarge]. A conversion
+// that leave no room on a page fail with [ErrMarginsTooLarge], and a sheet the
+// workbook does not have with [ErrUnknownSheet]. A conversion
 // without a locale is not affected by an earlier one that set it. See
 // [Office.LoadDocumentWithOptions].
 //
@@ -50,13 +53,14 @@ func Convert(office *Office, inputPath, outputPath string, opts Options) (Report
 		}
 	}
 
-	doc, done, err := open(office, inputPath, opts)
+	doc, err := open(office, inputPath, opts)
 	if err != nil {
 		return Report{}, err
 	}
 
-	defer done()
+	defer doc.done()
 
+	opts = doc.opts
 	filterOptions := BuildFilterOptions(opts)
 
 	fontsMissing, err := office.exportTrackingFonts(outputDir, func() error {
@@ -66,7 +70,21 @@ func Convert(office *Office, inputPath, outputPath string, opts Options) (Report
 		return Report{}, err
 	}
 
-	if marginsAroundSheets(doc, opts) {
+	if doc.links != nil {
+		err = settleLinks(outputPath, inputPath, opts, *doc.links)
+		if err != nil {
+			return Report{}, fmt.Errorf("%w: settling the links: %w", ErrSaveFailed, err)
+		}
+	}
+
+	if len(doc.kept) > 0 {
+		err = keepPages(outputPath, doc.kept)
+		if err != nil {
+			return Report{}, fmt.Errorf("%w: leaving out pages: %w", ErrSaveFailed, err)
+		}
+	}
+
+	if marginsAroundSheets(doc.Document, opts) {
 		margins, err := singlePageMargins(opts)
 		if err != nil {
 			return Report{}, err
@@ -78,7 +96,15 @@ func Convert(office *Office, inputPath, outputPath string, opts Options) (Report
 		}
 	}
 
-	report := pageReport(doc, opts)
+	g := resolveGeometry(opts)
+	if g.isSet() && (doc.Type() == PresentationDocument || doc.Type() == DrawingDocument) {
+		err = fitPages(outputPath, g)
+		if err != nil {
+			return Report{}, fmt.Errorf("%w: fitting the pages to the paper: %w", ErrSaveFailed, err)
+		}
+	}
+
+	report := pageReport(doc.Document, opts)
 	report.FontsMissing = fontsMissing
 
 	return report, nil
@@ -90,26 +116,45 @@ func Convert(office *Office, inputPath, outputPath string, opts Options) (Report
 // exports, each with its own [Options.PageRanges], so that LibreOffice holds
 // the pictures of one part at a time.
 func CountPages(office *Office, inputPath string, opts Options) (Report, error) {
-	doc, done, err := open(office, inputPath, opts)
+	doc, err := open(office, inputPath, opts)
 	if err != nil {
 		return Report{}, err
 	}
 
-	defer done()
+	defer doc.done()
 
-	return pageReport(doc, opts), nil
+	return pageReport(doc.Document, doc.opts), nil
+}
+
+// preparedDocument is a loaded document that is ready for its export.
+type preparedDocument struct {
+	*Document
+
+	// opts are the options to export this document with.
+	opts Options
+
+	// kept lists the pages to keep of the PDF, all of them when it is empty: the
+	// export writes those of the sheets or slides that are left out too.
+	kept []int
+
+	// links tells how to settle the links of the export, nil when it leaves
+	// nothing out.
+	links *pageLinks
+
+	// done closes the document.
+	done func()
 }
 
 // open loads a document with the load options and password of opts, then
 // prepares it through a Basic macro. The caller calls done when it no longer
 // needs the document.
-func open(office *Office, inputPath string, opts Options) (doc *Document, done func(), err error) {
+func open(office *Office, inputPath string, opts Options) (*preparedDocument, error) {
 	if err := ValidateLocale(opts.Locale); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	if err := validatePageSetup(opts); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	if opts.FilterOptions == "" && strings.EqualFold(filepath.Ext(inputPath), ".csv") {
@@ -118,13 +163,13 @@ func open(office *Office, inputPath string, opts Options) (doc *Document, done f
 
 	restoreMode := withoutWritePermission(inputPath)
 
-	doc, err = office.LoadDocumentWithPassword(inputPath, BuildLoadOptions(opts), opts.Password)
+	doc, err := office.LoadDocumentWithPassword(inputPath, BuildLoadOptions(opts), opts.Password)
 	if err != nil {
 		restoreMode()
-		return nil, nil, err
+		return nil, err
 	}
 
-	done = func() {
+	done := func() {
 		doc.Close()
 		restoreMode()
 	}
@@ -136,30 +181,64 @@ func open(office *Office, inputPath string, opts Options) (doc *Document, done f
 		_, err = singlePageMargins(opts)
 		if err != nil {
 			done()
-			return nil, nil, err
+			return nil, err
 		}
 
 		margins = ""
 	}
 
+	sheets := doc.sheets()
+
+	uses, err := sheetsParameter(sheets, opts)
+	if err != nil {
+		done()
+		return nil, err
+	}
+
+	count, hidden := doc.pages()
+	slides := slidePages(doc.Type(), count, hidden, opts)
+
+	// A document that the PDF also holds keeps what its slides show.
+	var printed string
+	if !opts.AddOriginalDocumentAsStream {
+		printed = slidesParameter(count, slides)
+	}
+
 	// The macro always runs: hiding tracked changes is the default.
-	g := resolveGeometry(opts)
-	err = office.prepareDocument(preparation{
-		landscape:         g.landscape,
-		width:             g.width,
-		height:            g.height,
+	setup, err := office.prepareDocument(preparation{
+		geometry:          resolveGeometry(opts),
 		updateIndexes:     opts.UpdateIndexes,
 		disableCalcHeader: opts.DisableCalcHeader,
 		showChanges:       opts.ShowTrackedChanges,
 		margins:           margins,
 		fitToPages:        fitToPagesParameter(opts),
+		sheets:            uses,
+		singlePageSheets:  opts.SinglePageSheets,
+		embedsDocument:    opts.AddOriginalDocumentAsStream,
+		slides:            printed,
+		countPages:        len(sheets) > 0 && (opts.SinglePageSheets || opts.PageRanges != ""),
 	})
 	if err != nil {
 		done()
-		return nil, nil, err
+		return nil, err
 	}
 
-	return doc, done, nil
+	prepared := &preparedDocument{Document: doc, opts: opts, done: done}
+
+	switch {
+	case opts.SinglePageSheets && len(sheets) > 0:
+		prepared.opts, prepared.kept, err = withSheetPages(opts, setup.sheetPages)
+		if err != nil {
+			done()
+			return nil, err
+		}
+	case len(slides) > 0:
+		prepared.opts, prepared.kept = withSlidePages(doc.Type(), opts, count, slides)
+	}
+
+	prepared.links = exportLinks(doc.Type(), opts, uses, count, hidden, setup, prepared.kept)
+
+	return prepared, nil
 }
 
 // marginsAroundSheets reports whether doc is a spreadsheet to print with margins

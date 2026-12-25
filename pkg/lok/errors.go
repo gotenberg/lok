@@ -29,6 +29,10 @@ var (
 	// for the content on a page of the document.
 	ErrMarginsTooLarge = errors.New("margins too large")
 
+	// ErrUnknownSheet indicates that the workbook has no sheet of a name or a
+	// number that [Options] selects.
+	ErrUnknownSheet = errors.New("unknown sheet")
+
 	// ErrSaveFailed indicates that a document could not be saved.
 	ErrSaveFailed = errors.New("failed to save document")
 

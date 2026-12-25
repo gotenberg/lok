@@ -16,7 +16,7 @@ const maxFitToPages = 32767
 const maxMargin = 100_000_000
 
 // pageSetupDone and pageSetupNoRoom start the report the preparation macro
-// writes about the margins and the fit.
+// writes about the margins, the fit and the sheets.
 const (
 	pageSetupDone   = "ok"
 	pageSetupNoRoom = "no room"
@@ -105,6 +105,48 @@ func fitToPagesParameter(opts Options) string {
 	return fmt.Sprintf("%d,%d", wide, tall)
 }
 
+// pageSetup is what the preparation macro tells of the pages of a spreadsheet.
+type pageSetup struct {
+	// sheetPages lists the 1-based numbers of the sheets to print on a page of
+	// their own.
+	sheetPages []int
+
+	// pages is the page count of an ordinary export, 0 when it was not asked.
+	pages int
+}
+
+// readPageSetupReport reads the report of the preparation macro: what
+// [pageSetupError] takes, [pageSetup.sheetPages] and [pageSetup.pages], a line
+// each.
+func readPageSetupReport(report string) (pageSetup, error) {
+	lines := append(strings.Split(report, "\n"), "", "")
+
+	err := pageSetupError(lines[0])
+	if err != nil {
+		return pageSetup{}, err
+	}
+
+	var setup pageSetup
+	for i, field := range append([]string{lines[2]}, strings.Split(lines[1], ",")...) {
+		if field == "" {
+			continue
+		}
+
+		n, err := strconv.Atoi(field)
+		if err != nil {
+			return pageSetup{}, fmt.Errorf("%w: reading the page setup report: %w", ErrSaveFailed, err)
+		}
+
+		if i == 0 {
+			setup.pages = n
+		} else {
+			setup.sheetPages = append(setup.sheetPages, n)
+		}
+	}
+
+	return setup, nil
+}
+
 // pageSetupError turns the report of the preparation macro into an error:
 // [ErrMarginsTooLarge] when the margins leave no room on a page, and
 // [ErrSaveFailed] when the macro stopped before the end, as LibreOfficeKit
@@ -116,7 +158,7 @@ func pageSetupError(report string) error {
 
 	fields := strings.Split(report, "\t")
 	if len(fields) != 5 || fields[0] != pageSetupNoRoom {
-		return fmt.Errorf("%w: LibreOffice did not finish setting the margins or the fit", ErrSaveFailed)
+		return fmt.Errorf("%w: LibreOffice did not finish setting the pages", ErrSaveFailed)
 	}
 
 	millimeters := make([]int, 4)

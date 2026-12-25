@@ -45,6 +45,11 @@ const (
 	showChangesEnv   = "LOK_SHOW_CHANGES"
 	marginsEnv       = "LOK_MARGINS"
 	fitToPagesEnv    = "LOK_FIT_TO_PAGES"
+	sheetsEnv        = "LOK_SHEETS"
+	singlePagesEnv   = "LOK_SINGLE_PAGES"
+	embedsEnv        = "LOK_EMBEDS_DOCUMENT"
+	slidesEnv        = "LOK_SLIDES"
+	countPagesEnv    = "LOK_COUNT_PAGES"
 	pageSetupEnv     = "LOK_PAGE_SETUP_REPORT"
 )
 
@@ -53,18 +58,23 @@ const (
 const fontMappingsEnv = "LOK_FONT_MAPPINGS"
 
 // preparation lists the document changes the preparation macro applies before
-// export. width and height are in 1/100 mm; 0 keeps the document's current
-// size. margins and fitToPages are the parameters [marginsParameter] and
-// [fitToPagesParameter] return; empty ones keep the document's own.
+// export. margins, fitToPages, sheets and slides are the parameters
+// [marginsParameter], [fitToPagesParameter], [sheetsParameter] and
+// [slidesParameter] return; empty ones keep the document's own.
 type preparation struct {
-	landscape         bool
-	width             int
-	height            int
+	geometry          geometry
 	updateIndexes     bool
 	disableCalcHeader bool
 	showChanges       bool
 	margins           string
 	fitToPages        string
+	sheets            string
+	singlePageSheets  bool
+	embedsDocument    bool
+	slides            string
+
+	// countPages asks for [pageSetup.pages].
+	countPages bool
 }
 
 // Init loads LibreOffice from the given program directory and returns an
@@ -171,30 +181,32 @@ func (o *Office) Close() {
 // prepareDocument runs the preparation macro on the currently loaded
 // document. These changes are not reachable through a UNO dispatch in headless
 // LibreOfficeKit, so a Basic macro applies them through the UNO API. It returns
-// [ErrMarginsTooLarge] when the margins leave no room on a page.
-func (o *Office) prepareDocument(p preparation) error {
+// the numbers of the sheets to print on a single page each, none being an
+// ordinary export, and [ErrMarginsTooLarge] when the margins leave no room on a
+// page.
+func (o *Office) prepareDocument(p preparation) (pageSetup, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
 	if o.closed {
-		return ErrOfficeDestroyed
+		return pageSetup{}, ErrOfficeDestroyed
 	}
 
 	// A macro returns nothing to LibreOfficeKit, so it writes how the page
 	// setup went to a file. The profile holds it, as [CountPages] has no output
 	// directory.
 	var reportPath string
-	if p.margins != "" || p.fitToPages != "" {
+	if p.margins != "" || p.fitToPages != "" || p.sheets != "" || p.countPages {
 		report, err := os.CreateTemp(o.profileDir, "lok-page-setup-*.txt")
 		if err != nil {
-			return fmt.Errorf("%w: preparing document: %w", ErrSaveFailed, err)
+			return pageSetup{}, fmt.Errorf("%w: preparing document: %w", ErrSaveFailed, err)
 		}
 
 		reportPath = report.Name()
 		defer func() { _ = os.Remove(reportPath) }()
 
 		if err := report.Close(); err != nil {
-			return fmt.Errorf("%w: preparing document: %w", ErrSaveFailed, err)
+			return pageSetup{}, fmt.Errorf("%w: preparing document: %w", ErrSaveFailed, err)
 		}
 	}
 
@@ -202,12 +214,17 @@ func (o *Office) prepareDocument(p preparation) error {
 	// duration of the call; this is safe because Office calls are serialized and
 	// the macro runs synchronously.
 	restore := []func(){
-		setEnv(geometryEnv, fmt.Sprintf("%s,%d,%d", macroFlag(p.landscape), p.width, p.height)),
+		setEnv(geometryEnv, fmt.Sprintf("%s,%d,%d,%s", macroFlag(p.geometry.landscape), p.geometry.width, p.geometry.height, macroFlag(p.geometry.keepOrientation))),
 		setEnv(updateIndexesEnv, macroFlag(p.updateIndexes)),
 		setEnv(calcHeaderEnv, macroFlag(p.disableCalcHeader)),
 		setEnv(showChangesEnv, macroFlag(p.showChanges)),
 		setEnv(marginsEnv, p.margins),
 		setEnv(fitToPagesEnv, p.fitToPages),
+		setEnv(sheetsEnv, p.sheets),
+		setEnv(singlePagesEnv, macroFlag(p.singlePageSheets)),
+		setEnv(embedsEnv, macroFlag(p.embedsDocument)),
+		setEnv(slidesEnv, p.slides),
+		setEnv(countPagesEnv, macroFlag(p.countPages)),
 		setEnv(pageSetupEnv, reportPath),
 	}
 
@@ -218,19 +235,19 @@ func (o *Office) prepareDocument(p preparation) error {
 	}
 
 	if err != nil {
-		return fmt.Errorf("%w: preparing document: %w", ErrSaveFailed, err)
+		return pageSetup{}, fmt.Errorf("%w: preparing document: %w", ErrSaveFailed, err)
 	}
 
 	if reportPath == "" {
-		return nil
+		return pageSetup{}, nil
 	}
 
 	report, err := os.ReadFile(reportPath)
 	if err != nil {
-		return fmt.Errorf("%w: preparing document: %w", ErrSaveFailed, err)
+		return pageSetup{}, fmt.Errorf("%w: preparing document: %w", ErrSaveFailed, err)
 	}
 
-	return pageSetupError(string(report))
+	return readPageSetupReport(string(report))
 }
 
 // exportTrackingFonts runs export while LibreOffice records which fonts it

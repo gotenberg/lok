@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"flag"
+	"slices"
 	"testing"
 
 	"github.com/gotenberg/lok/pkg/lok"
@@ -109,6 +110,24 @@ func TestBuildOptsFromRequest_Locale(t *testing.T) {
 	}
 }
 
+func TestBuildOptsFromRequest_Sheets(t *testing.T) {
+	line := `{"sheets":["Budget"],"sheetNumbers":[3],"exportHiddenSheets":true,"keepPageOrientation":true}`
+
+	var req longRunningRequest
+	if err := json.Unmarshal([]byte(line), &req); err != nil {
+		t.Fatalf("decoding %s: %v", line, err)
+	}
+
+	opts := buildOptsFromRequest(req)
+	if !slices.Equal(opts.Sheets, []string{"Budget"}) || !slices.Equal(opts.SheetNumbers, []int{3}) {
+		t.Errorf("sheets = %q and %v, want Budget and 3", opts.Sheets, opts.SheetNumbers)
+	}
+
+	if !opts.ExportHiddenSheets || !opts.KeepPageOrientation {
+		t.Errorf("ExportHiddenSheets = %t, KeepPageOrientation = %t, want both", opts.ExportHiddenSheets, opts.KeepPageOrientation)
+	}
+}
+
 // TestFailure_InvalidLocale pins that an invalid locale is the caller's
 // mistake, not a load failure.
 func TestFailure_InvalidLocale(t *testing.T) {
@@ -158,6 +177,7 @@ func TestFailure_PageSetup(t *testing.T) {
 	for err, want := range map[error]string{
 		lok.ErrInvalidPageSetup: codeInvalidRequest,
 		lok.ErrMarginsTooLarge:  codeMarginsTooLarge,
+		lok.ErrUnknownSheet:     codeUnknownSheet,
 	} {
 		if got := failure(err).Code; got != want {
 			t.Errorf("failure(%v).Code = %q, want %q", err, got, want)
