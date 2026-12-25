@@ -29,15 +29,25 @@ func fileFieldsDocument(t *testing.T, ext string) string {
 	frame := func(place, attributes string) string {
 		return `<draw:frame ` + attributes + ` svg:x="1cm" svg:width="25cm" svg:height="3cm"><draw:text-box>` + fields(place) + `</draw:text-box></draw:frame>`
 	}
-	drawing := `<draw:page draw:name="One" draw:master-page-name="D">` + frame("shape", `draw:layer="layout" svg:y="1cm"`) +
+
+	// A form control has the interface of a text, and no text.
+	form := `<office:forms><form:form form:name="Form"><form:text form:name="Control" xml:id="control" form:id="control"/></form:form></office:forms>`
+	control := func(attributes string) string {
+		return `<draw:control ` + attributes + ` draw:control="control" svg:x="20cm" svg:width="3cm" svg:height="1cm"/>`
+	}
+	table := func(place string) string {
+		return `<table:table><table:table-column/><table:table-row><table:table-cell>` + fields(place) + `</table:table-cell></table:table-row></table:table>`
+	}
+	drawing := `<draw:page draw:name="One" draw:master-page-name="D">` + form + control(`draw:layer="controls" svg:y="1cm"`) + frame("shape", `draw:layer="layout" svg:y="1cm"`) +
 		`<draw:g>` + frame("group", `draw:layer="layout" svg:y="5cm"`) + `</draw:g>` +
-		`<draw:frame svg:x="1cm" svg:y="10cm" svg:width="25cm" svg:height="3cm"><table:table><table:table-column/><table:table-row><table:table-cell>` + fields("table") + `</table:table-cell></table:table-row></table:table></draw:frame></draw:page>`
+		`<draw:frame svg:x="1cm" svg:y="10cm" svg:width="25cm" svg:height="3cm">` + table("table") + `</draw:frame></draw:page>`
 
 	document := map[string]struct{ format, kind, master, body string }{
 		"fodt": {
 			"text", "text",
 			`<style:header>` + fields("header") + `</style:header><style:footer>` + fields("footer") + `</style:footer>`,
-			fields("body") + `<text:p>` + frame("frame", `text:anchor-type="paragraph" svg:y="1cm"`) + `</text:p>` +
+			form + fields("body") + `<text:p>` + control(`text:anchor-type="paragraph" svg:y="1cm"`) + `</text:p><text:p>` + frame("frame", `text:anchor-type="paragraph" svg:y="1cm"`) + `</text:p>` +
+				`<text:p><draw:frame text:anchor-type="paragraph" svg:x="1cm" svg:y="6cm" svg:width="25cm" svg:height="3cm"><draw:text-box>` + table("floating") + `</draw:text-box></draw:frame></text:p>` +
 				`<text:p>fixed <text:file-name text:display="full" text:fixed="true">/author/a.odt</text:file-name>|</text:p>`,
 		},
 		"fods": {
@@ -55,7 +65,7 @@ func fileFieldsDocument(t *testing.T, ext string) string {
 	}
 
 	return writeFixture(t, "My report."+ext, `<?xml version="1.0" encoding="UTF-8"?>
-<office:document `+odfNamespaces+` office:mimetype="application/vnd.oasis.opendocument.`+document.format+`">
+<office:document `+odfNamespaces+` xmlns:form="urn:oasis:names:tc:opendocument:xmlns:form:1.0" office:mimetype="application/vnd.oasis.opendocument.`+document.format+`">
 <office:styles/>
 <office:automatic-styles><style:page-layout style:name="PL"><style:page-layout-properties fo:page-width="29cm" fo:page-height="21cm" fo:margin-top="1cm" fo:margin-right="1cm" fo:margin-bottom="1cm" fo:margin-left="1cm"/><style:header-style><style:header-footer-properties fo:min-height="1cm"/></style:header-style><style:footer-style><style:header-footer-properties fo:min-height="1cm"/></style:footer-style></style:page-layout></office:automatic-styles>
 <office:master-styles><style:master-page style:name="`+masterPage+`" style:page-layout-name="PL">`+document.master+`</style:master-page></office:master-styles>
@@ -67,7 +77,7 @@ func fileFieldsDocument(t *testing.T, ext string) string {
 // default, and that the option leaves its name alone, wherever the field is.
 func TestHideDocumentFolder(t *testing.T) {
 	places := map[string][]string{
-		"fodt": {"header", "body", "frame", "footer"},
+		"fodt": {"header", "body", "frame", "floating", "footer"},
 		"fods": {"center", "right", "footer"},
 		"fodp": {"shape", "group", "table", "master"},
 		"fodg": {"shape", "group", "table", "master"},

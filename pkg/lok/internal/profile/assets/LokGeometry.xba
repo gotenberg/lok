@@ -205,6 +205,9 @@ Function ShowsFolder(oField) As Boolean
 End Function
 
 &apos; Calls HideFolderInText for the text of shapes, those of groups and tables too.
+&apos; Two kinds have the interface of a text and fail when asked for it: a form
+&apos; control, and a frame of a text document that starts with a table. The fields of
+&apos; a frame are among those of its document.
 Sub HideFolderInShapes(oShapes, sName)
   Dim oShape, i, x, y
   For i = 0 To oShapes.Count - 1
@@ -217,7 +220,7 @@ Sub HideFolderInShapes(oShapes, sName)
           HideFolderInText(oShape.Model.getCellByPosition(x, y), sName)
         Next x
       Next y
-    ElseIf HasUnoInterfaces(oShape, &quot;com.sun.star.text.XText&quot;) Then
+    ElseIf oShape.ShapeType &lt;&gt; &quot;com.sun.star.drawing.ControlShape&quot; And oShape.ShapeType &lt;&gt; &quot;FrameShape&quot; And HasUnoInterfaces(oShape, &quot;com.sun.star.text.XText&quot;) Then
       HideFolderInText(oShape, sName)
     End If
   Next i
