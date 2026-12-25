@@ -192,7 +192,10 @@ type Options struct {
 	// Maps to UNO property "IsAddStream".
 	AddOriginalDocumentAsStream bool
 
-	// SinglePageSheets prints each spreadsheet sheet on a single page.
+	// SinglePageSheets prints each spreadsheet sheet on a single page of its
+	// size, without the margins of the document. The margins set here go around
+	// the sheet, and shrink when the page would pass the 5,080 mm a PDF page can
+	// measure.
 	SinglePageSheets bool
 
 	// LosslessImageCompression uses lossless compression for images.

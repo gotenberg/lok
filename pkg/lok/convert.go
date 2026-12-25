@@ -1,6 +1,7 @@
 package lok
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,6 +66,18 @@ func Convert(office *Office, inputPath, outputPath string, opts Options) (Report
 		return Report{}, err
 	}
 
+	if marginsAroundSheets(doc, opts) {
+		margins, err := singlePageMargins(opts)
+		if err != nil {
+			return Report{}, err
+		}
+
+		err = growPages(outputPath, margins)
+		if err != nil {
+			return Report{}, fmt.Errorf("%w: adding the margins: %w", ErrSaveFailed, err)
+		}
+	}
+
 	report := pageReport(doc, opts)
 	report.FontsMissing = fontsMissing
 
@@ -116,6 +129,19 @@ func open(office *Office, inputPath string, opts Options) (doc *Document, done f
 		restoreMode()
 	}
 
+	margins := marginsParameter(opts)
+	if marginsAroundSheets(doc, opts) {
+		// Convert adds them to the exported pages. Those that cannot fit fail
+		// now rather than after the export.
+		_, err = singlePageMargins(opts)
+		if err != nil {
+			done()
+			return nil, nil, err
+		}
+
+		margins = ""
+	}
+
 	// The macro always runs: hiding tracked changes is the default.
 	g := resolveGeometry(opts)
 	err = office.prepareDocument(preparation{
@@ -125,7 +151,7 @@ func open(office *Office, inputPath string, opts Options) (doc *Document, done f
 		updateIndexes:     opts.UpdateIndexes,
 		disableCalcHeader: opts.DisableCalcHeader,
 		showChanges:       opts.ShowTrackedChanges,
-		margins:           marginsParameter(opts),
+		margins:           margins,
 		fitToPages:        fitToPagesParameter(opts),
 	})
 	if err != nil {
@@ -134,6 +160,12 @@ func open(office *Office, inputPath string, opts Options) (doc *Document, done f
 	}
 
 	return doc, done, nil
+}
+
+// marginsAroundSheets reports whether doc is a spreadsheet to print with margins
+// and a single page a sheet.
+func marginsAroundSheets(doc *Document, opts Options) bool {
+	return opts.SinglePageSheets && doc.Type() == SpreadsheetDocument && marginsParameter(opts) != ""
 }
 
 // pageReport fills the page fields of a [Report]. LibreOfficeKit's count is

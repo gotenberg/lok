@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -623,6 +624,63 @@ func TestPageSetup_FitToPages(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestPageSetup_SinglePageSheets pins that the margins go around a sheet printed
+// on a single page, whatever the PDF version, and that such a page keeps every
+// row: more than the 1,022 Calc prints on a page of a page style.
+func TestPageSetup_SinglePageSheets(t *testing.T) {
+	const rows = 1100
+
+	var csv strings.Builder
+	for i := range rows {
+		fmt.Fprintf(&csv, "row%d,%d\n", i+1, i)
+	}
+
+	input := filepath.Join(t.TempDir(), "tall.csv")
+	if err := os.WriteFile(input, []byte(csv.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for version, profile := range []models.PDFAProfile{0: "", 1: models.PDFA1b, 2: models.PDFA2b, 3: models.PDFA3b, 4: models.PDFA4} {
+		t.Run(fmt.Sprintf("version %d", version), func(t *testing.T) {
+			opts := lok.DefaultOptions()
+			opts.SinglePageSheets = true
+			opts.PDFVersion = version
+
+			width, height := pdfPageSize(t, convertFixture(t, input, opts))
+
+			opts.MarginTop, opts.MarginRight, opts.MarginBottom, opts.MarginLeft = new(1000), new(500), new(0), new(2000)
+			output := convertFixture(t, input, opts)
+
+			gotWidth, gotHeight := pdfPageSize(t, output)
+			if math.Abs(gotWidth-width-points(2500)) > 0.1 || math.Abs(gotHeight-height-points(1000)) > 0.1 {
+				t.Errorf("a page of %.1f by %.1f with margins and %.1f by %.1f without", gotWidth, gotHeight, width, height)
+			}
+
+			if count := pdfPageCount(t, output); count != 1 {
+				t.Errorf("%d pages, want 1", count)
+			}
+
+			last := fmt.Sprintf("row%d", rows)
+			if text := pdfText(t, output); !strings.Contains(text, "row1") || !strings.Contains(text, last) {
+				t.Errorf("the page has no %q", last)
+			}
+
+			if profile != "" {
+				assertPDFACompliant(t, output, profile)
+			}
+		})
+	}
+
+	opts := lok.DefaultOptions()
+	opts.SinglePageSheets = true
+	opts.MarginLeft = new(508000)
+
+	_, err := lok.Convert(sharedOffice, input, filepath.Join(t.TempDir(), "out.pdf"), opts)
+	if !errors.Is(err, lok.ErrMarginsTooLarge) {
+		t.Errorf("a margin as long as the longest page: %v, want ErrMarginsTooLarge", err)
+	}
 }
 
 // TestPageSetup_Presentation pins that a presentation takes no margin and no
