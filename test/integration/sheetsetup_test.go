@@ -279,8 +279,8 @@ func TestCLI_LongRunningSheetSetup(t *testing.T) {
 }
 
 // TestSheetSetup_ChosenSheets pins that the repeated rows follow the sheets that
-// print: they need no room on a sheet that is left out, and they need some on a
-// hidden one that is named.
+// print: they need no room on a sheet that is left out or has no print range, and
+// they need some on a hidden one that is named.
 func TestSheetSetup_ChosenSheets(t *testing.T) {
 	input := twoSheets(t)
 
@@ -302,6 +302,16 @@ func TestSheetSetup_ChosenSheets(t *testing.T) {
 	opts.Sheets = []string{"B"}
 	if got := pdfPageCount(t, convertFixture(t, input, opts)); got != 1 {
 		t.Errorf("a sheet with no row to repeat has %d pages, want 1", got)
+	}
+
+	// Sheet A prints nothing when its print range is set to none.
+	opts.Sheets = nil
+	input = spreadsheet(t,
+		sheet{name: "A", columns: 2, rows: 60, layout: pageLayout("A", false, 2000, 2000, 2000, 2000, "", ""), attributes: `table:print="false"`},
+		sheet{name: "B", columns: 2, rows: 10, layout: pageLayout("B", false, 2000, 2000, 2000, 2000, "", "")},
+	)
+	if got := pdfPageCount(t, convertFixture(t, input, opts)); got != 1 {
+		t.Errorf("without a print range on sheet A, the PDF has %d pages, want 1", got)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -353,14 +354,12 @@ func TestPageRanges_SheetPages(t *testing.T) {
 	}
 }
 
-// TestAddOriginalDocument_LeftOut pins that the document embedded in the PDF
-// keeps what the pages leave out.
-func TestAddOriginalDocument_LeftOut(t *testing.T) {
-	opts := lok.DefaultOptions()
-	opts.AddOriginalDocumentAsStream = true
-	opts.PageRanges = "3"
+// embeddedDocument writes the only file embedded in a PDF to a file with this
+// name, and returns its path.
+func embeddedDocument(t *testing.T, path, name string) string {
+	t.Helper()
 
-	files, err := openPDF(t, convertFixture(t, linkedDocument(t, "presentation"), opts)).EmbeddedFiles(context.Background())
+	files, err := openPDF(t, path).EmbeddedFiles(context.Background())
 	if err != nil || len(files) != 1 {
 		t.Fatalf("%d embedded files, %v, want 1", len(files), err)
 	}
@@ -372,20 +371,22 @@ func TestAddOriginalDocument_LeftOut(t *testing.T) {
 
 	defer func() { _ = embedded.Close() }()
 
-	input := filepath.Join(t.TempDir(), "original.odp")
-
-	file, err := os.Create(input)
+	body, err := io.ReadAll(embedded)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := file.ReadFrom(embedded); err != nil {
-		t.Fatal(err)
-	}
+	return writeFixture(t, name, string(body))
+}
 
-	if err := file.Close(); err != nil {
-		t.Fatal(err)
-	}
+// TestAddOriginalDocument_LeftOut pins that the document embedded in the PDF
+// keeps what the pages leave out.
+func TestAddOriginalDocument_LeftOut(t *testing.T) {
+	opts := lok.DefaultOptions()
+	opts.AddOriginalDocumentAsStream = true
+	opts.PageRanges = "3"
+
+	input := embeddedDocument(t, convertFixture(t, linkedDocument(t, "presentation"), opts), "original.odp")
 
 	text := pdfText(t, convertFixture(t, input, lok.DefaultOptions()))
 	for _, want := range []string{"cell-1", "cell-3", "cell-5"} {

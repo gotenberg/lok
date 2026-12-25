@@ -97,7 +97,7 @@ Sub Prepare
       End If
     End If
     If UBound(margins) &gt;= 3 And sReport = &quot;ok&quot; Then
-      sReport = SetMargins(oDoc, margins)
+      sReport = SetMargins(oDoc, margins, sheets)
       &apos; Text that takes more pages can bring another page style into use.
       If hasGeom Then SetPaper(oDoc, bLand, nW, nH, bKeep)
     End If
@@ -322,7 +322,7 @@ End Function
 &apos; separated by a tab, when they leave no room for another row: LibreOffice then
 &apos; prints pages that lack the other rows. The margins and the fit must be set.
 Function RepeatRows(oDoc, nRows, sheets) As String
-  Dim oSheet, i, bRepeat, bPrints, rows As New com.sun.star.table.CellRangeAddress
+  Dim oSheet, i, bRepeat, rows As New com.sun.star.table.CellRangeAddress
   rows.StartRow = 0
   rows.EndRow = nRows - 1
   For i = 0 To oDoc.Sheets.Count - 1
@@ -331,11 +331,11 @@ Function RepeatRows(oDoc, nRows, sheets) As String
     &apos; LibreOffice would print no more of them than a page holds.
     bRepeat = (UsedArea(oSheet).EndRow &gt;= nRows)
     If bRepeat Then
-      bPrints = oSheet.IsVisible
-      If UBound(sheets) &gt;= i Then bPrints = (sheets(i) &lt;&gt; &quot;0&quot;)
-      If bPrints And Not HasRoomForRows(oDoc, oSheet, nRows) Then
-        RepeatRows = &quot;no room for rows&quot; &amp; Chr(9) &amp; oSheet.Name
-        Exit Function
+      If Not HasRoomForRows(oDoc, oSheet, nRows) Then
+        If SheetPrints(oDoc, i, sheets) Then
+          RepeatRows = &quot;no room for rows&quot; &amp; Chr(9) &amp; oSheet.Name
+          Exit Function
+        End If
       End If
       oSheet.setTitleRows(rows)
     End If
@@ -367,6 +367,61 @@ Function HasRoomForRows(oDoc, oSheet, nRows) As Boolean
   nTaken = oSheet.getCellRangeByPosition(0, 0, 0, nRows).Size.Height
   If oStyle.PrintHeaders Then nTaken = nTaken + 450
   HasRoomForRows = (nTaken * nScale / 100 &lt;= nRoom)
+End Function
+
+&apos; Returns what SelectSheets, which comes later, does with sheet i.
+Function SheetUse(i, sheets) As String
+  SheetUse = &quot;1&quot;
+  If i &lt;= UBound(sheets) Then SheetUse = sheets(i)
+End Function
+
+&apos; Reports whether something of sheet i prints. Its page must have room for a
+&apos; cell. A sheet to print even when it is hidden counts, empty or not.
+Function SheetPrints(oDoc, i, sheets) As Boolean
+  Dim property
+  SheetPrints = (SheetUse(i, sheets) = &quot;2&quot;)
+  If SheetUse(i, sheets) &lt;&gt; &quot;1&quot; Then Exit Function
+  &apos; For an empty sheet, or one whose print range is set to none, LibreOffice tells
+  &apos; the cells of the next sheet that prints, or none.
+  For Each property In oDoc.getRenderer(0, oDoc.Sheets.getByIndex(i), Array())
+    If property.Name = &quot;SourceRange&quot; Then SheetPrints = (property.Value.Sheet = i)
+  Next property
+End Function
+
+&apos; Reports whether a sheet that prints has the page style named sStyle.
+Function StylePrints(oDoc, sStyle, sheets) As Boolean
+  Dim i
+  StylePrints = False
+  For i = 0 To oDoc.Sheets.Count - 1
+    If oDoc.Sheets.getByIndex(i).PageStyle = sStyle Then StylePrints = SheetPrints(oDoc, i, sheets)
+    If StylePrints Then Exit Function
+  Next i
+End Function
+
+&apos; Returns the page styles that the margins change: all of them in a text
+&apos; document, where the text can bring any into use, and in a spreadsheet those of
+&apos; the sheets that are not left out. The document that the PDF may hold keeps the
+&apos; sheets left out, so they count then.
+Function StylesToSet(oDoc, sheets)
+  Dim oStyles, i, n, bAll, sNames
+  oStyles = oDoc.StyleFamilies.getByName(&quot;PageStyles&quot;)
+  i = oStyles.Count - 1
+  Dim styles(i)
+  bAll = Not HasUnoInterfaces(oDoc, &quot;com.sun.star.sheet.XSpreadsheetDocument&quot;)
+  If Not bAll Then
+    For i = 0 To oDoc.Sheets.Count - 1
+      If SheetUse(i, sheets) &lt;&gt; &quot;0&quot; Or Environ(&quot;LOK_EMBEDS_DOCUMENT&quot;) = &quot;1&quot; Then sNames = sNames &amp; Chr(10) &amp; oDoc.Sheets.getByIndex(i).PageStyle &amp; Chr(10)
+    Next i
+  End If
+  n = -1
+  For i = 0 To oStyles.Count - 1
+    If bAll Or InStr(1, sNames, Chr(10) &amp; oStyles.getByIndex(i).Name &amp; Chr(10), 0) &gt; 0 Then
+      n = n + 1
+      styles(n) = oStyles.getByIndex(i)
+    End If
+  Next i
+  ReDim Preserve styles(n)
+  StylesToSet = styles
 End Function
 
 Function HasPageStyles(oDoc) As Boolean
@@ -537,37 +592,48 @@ Sub SetFit(oDoc, nWide, nTall)
 End Sub
 
 &apos; Sets the distance from the edges of the pages to their content, and returns
-&apos; &quot;ok&quot;, or, when that leaves less than MIN_ROOM on a page, &quot;no room&quot;, the page&apos;s
-&apos; width and height, and the room left across and down, separated by tabs.
-&apos; margins holds the top, right, bottom and left ones, empty to keep the side.
+&apos; &quot;ok&quot;, or, when that leaves less than MIN_ROOM on a page that prints, &quot;no
+&apos; room&quot;, the page&apos;s width and height, and the room left across and down,
+&apos; separated by tabs. margins holds the top, right, bottom and left ones, empty to
+&apos; keep the side.
 &apos;
 &apos; LibreOffice counts a margin to what comes first from the edge: the border,
 &apos; the header or the footer. A style&apos;s margin is then what these leave.
-Function SetMargins(oDoc, margins) As String
+Function SetMargins(oDoc, margins, sheets) As String
   &apos; About the height of a line of text: no page shows a whole one with less.
   Const MIN_ROOM = 500
-  Dim oStyles, oStyle, i, k, bText, bMeasure, hf, sides, names, room, bSet, nTaken
+  &apos; 5 km: LibreOffice breaks the sheets into pages again after each change, and
+  &apos; keeps every break, up to a million a sheet when little room is left.
+  Const PAGE_SIDE = 500000000
+  Dim styles, oStyle, i, k, bText, bMeasure, bPrints, hf, sides, names, room, bSet, nTaken
   SetMargins = &quot;ok&quot;
   If Not HasPageStyles(oDoc) Then Exit Function
-  oStyles = oDoc.StyleFamilies.getByName(&quot;PageStyles&quot;)
+  styles = StylesToSet(oDoc, sheets)
   bText = HasUnoInterfaces(oDoc, &quot;com.sun.star.text.XTextDocument&quot;)
   hf = Array(&quot;Header&quot;, &quot;Footer&quot;)
   sides = Array(&quot;Top&quot;, &quot;Bottom&quot;)
   &apos; For the header (0) and the footer (1) of each style: its distance from the
   &apos; edge and the height of its box in the file, and the height it needs.
-  i = oStyles.Count
-  Dim nEdge(1, i), nBox(1, i), nNeed(1, i)
+  i = UBound(styles)
+  Dim nEdge(1, i), nBox(1, i), nNeed(1, i), nWidth(i), nHeight(i)
 
   bMeasure = False
-  For i = 0 To oStyles.Count - 1
-    oStyle = oStyles.getByIndex(i)
+  For i = 0 To UBound(styles)
+    oStyle = styles(i)
+    nWidth(i) = oStyle.Width
+    nHeight(i) = oStyle.Height
+    If Not bText Then
+      For k = 0 To 1
+        &apos; A spreadsheet that gives a header no height reads as if it were as tall
+        &apos; as the page, and LibreOffice prints none.
+        If oStyle.getPropertyValue(hf(k) &amp; &quot;IsOn&quot;) Then
+          If oStyle.getPropertyValue(hf(k) &amp; &quot;Height&quot;) &gt;= nHeight(i) Then oStyle.setPropertyValue(hf(k) &amp; &quot;IsOn&quot;, False)
+        End If
+      Next k
+      oStyle.Height = PAGE_SIDE
+    End If
     SetSides(oDoc, oStyle, margins, bText)
     For k = 0 To 1
-      &apos; A spreadsheet that gives a header no height reads as if it were as tall
-      &apos; as the page, and LibreOffice prints none.
-      If oStyle.getPropertyValue(hf(k) &amp; &quot;IsOn&quot;) And Not bText Then
-        If oStyle.getPropertyValue(hf(k) &amp; &quot;Height&quot;) &gt;= oStyle.Height Then oStyle.setPropertyValue(hf(k) &amp; &quot;IsOn&quot;, False)
-      End If
       If oStyle.getPropertyValue(hf(k) &amp; &quot;IsOn&quot;) Then
         bMeasure = bMeasure Or margins(0) &lt;&gt; &quot;&quot; Or margins(2) &lt;&gt; &quot;&quot;
         nEdge(k, i) = oStyle.getPropertyValue(sides(k) &amp; &quot;Margin&quot;)
@@ -579,21 +645,21 @@ Function SetMargins(oDoc, margins) As String
     Next k
   Next i
 
-  If bMeasure And Not bText Then MeasureSheets(oDoc, oStyles, nNeed())
-  If bMeasure Then PlaceHeaders(oStyles, margins, nEdge(), nBox(), nNeed(), bText)
+  If bMeasure And Not bText Then MeasureSheets(oDoc, styles, nNeed())
+  If bMeasure Then PlaceHeaders(styles, margins, nEdge(), nBox(), nNeed(), bText)
   &apos; The pages tell what a header of a text document needs, once laid out.
   If bMeasure And bText Then
-    If MeasurePages(oDoc, oStyles, nNeed()) Then PlaceHeaders(oStyles, margins, nEdge(), nBox(), nNeed(), bText)
+    If MeasurePages(oDoc, styles, nNeed()) Then PlaceHeaders(styles, margins, nEdge(), nBox(), nNeed(), bText)
   End If
 
   names = Array(&quot;Top&quot;, &quot;Right&quot;, &quot;Bottom&quot;, &quot;Left&quot;)
-  For i = 0 To oStyles.Count - 1
-    oStyle = oStyles.getByIndex(i)
+  For i = 0 To UBound(styles)
+    oStyle = styles(i)
     If oStyle.isInUse() Then
       &apos; LibreOffice wraps a margin too large for its integers, so the room is
       &apos; what the largest of the asked and the actual margins leave.
       bSet = True
-      room = Array(oStyle.Width, oStyle.Height)
+      room = Array(nWidth(i), nHeight(i))
       If bText Then
         k = IIf(GutterAtTop(oDoc), 1, 0)
         room(k) = room(k) - oStyle.GutterMargin
@@ -610,9 +676,23 @@ Function SetMargins(oDoc, margins) As String
         End If
         room(1 - k Mod 2) = room(1 - k Mod 2) - nTaken
       Next k
-      If room(0) &lt; MIN_ROOM Or room(1) &lt; MIN_ROOM Or Not bSet Then
-        SetMargins = Join(Array(&quot;no room&quot;, CStr(oStyle.Width), CStr(oStyle.Height), CStr(CLng(room(0))), CStr(CLng(room(1)))), Chr(9))
-        Exit Function
+      bSet = bSet And room(0) &gt;= MIN_ROOM And room(1) &gt;= MIN_ROOM
+      If Not bSet Then
+        bPrints = bText
+        If Not bText Then
+          oStyle.Width = PAGE_SIDE
+          bPrints = StylePrints(oDoc, oStyle.Name, sheets)
+        End If
+        If bPrints Then
+          SetMargins = Join(Array(&quot;no room&quot;, CStr(nWidth(i)), CStr(nHeight(i)), CStr(CLng(room(0))), CStr(CLng(room(1)))), Chr(9))
+          Exit Function
+        End If
+      End If
+      &apos; Nobody sees the size of a page that does not print, but in the document
+      &apos; that the PDF may hold.
+      If Not bText And (bSet Or Environ(&quot;LOK_EMBEDS_DOCUMENT&quot;) = &quot;1&quot;) Then
+        oStyle.Width = nWidth(i)
+        oStyle.Height = nHeight(i)
       End If
     End If
   Next i
@@ -673,10 +753,10 @@ End Function
 &apos; Fits the headers and footers in the top and bottom margins that margins sets.
 &apos; Each stays at its distance from the edge while there is room, moves toward the
 &apos; edge otherwise, and past the edge pushes the content.
-Sub PlaceHeaders(oStyles, margins, nEdge(), nBox(), nNeed(), bText)
+Sub PlaceHeaders(styles, margins, nEdge(), nBox(), nNeed(), bText)
   Dim oStyle, i, k, sName, sSide, nRoom, nFromEdge, nHeight
-  For i = 0 To oStyles.Count - 1
-    oStyle = oStyles.getByIndex(i)
+  For i = 0 To UBound(styles)
+    oStyle = styles(i)
     For k = 0 To 1
       sName = IIf(k = 0, &quot;Header&quot;, &quot;Footer&quot;)
       sSide = IIf(k = 0, &quot;Top&quot;, &quot;Bottom&quot;)
@@ -705,7 +785,7 @@ End Sub
 &apos;
 &apos; The API does not tell the height of a header. A frame aligned to the page, then
 &apos; to its text area, moves by the distance between the two.
-Function MeasurePages(oDoc, oStyles, nNeed()) As Boolean
+Function MeasurePages(oDoc, styles, nNeed()) As Boolean
   Dim oCursor, oFrame, i, k, nPage, sStyle, sBefore, sKey, sKeys, pages(), n, y, nTaken, hf, sides
   hf = Array(&quot;Header&quot;, &quot;Footer&quot;)
   sides = Array(&quot;Top&quot;, &quot;Bottom&quot;)
@@ -726,10 +806,10 @@ Function MeasurePages(oDoc, oStyles, nNeed()) As Boolean
   Loop While oCursor.jumpToNextPage()
 
   For n = 0 To UBound(pages())
-    For i = 0 To oStyles.Count - 1
-      If oStyles.getByIndex(i).Name = pages(n)(1) Then Exit For
+    For i = 0 To UBound(styles)
+      If styles(i).Name = pages(n)(1) Then Exit For
     Next i
-    If i &lt; oStyles.Count Then
+    If i &lt;= UBound(styles) Then
       oFrame = oDoc.createInstance(&quot;com.sun.star.text.TextFrame&quot;)
       oFrame.AnchorType = com.sun.star.text.TextContentAnchorType.AT_PAGE
       oFrame.AnchorPageNo = pages(n)(0)
@@ -739,16 +819,16 @@ Function MeasurePages(oDoc, oStyles, nNeed()) As Boolean
       oFrame.Height = 500
       oDoc.Text.insertTextContent(oDoc.Text.getStart(), oFrame, False)
       For k = 0 To 1
-        If oStyles.getByIndex(i).getPropertyValue(hf(k) &amp; &quot;IsOn&quot;) Then
+        If styles(i).getPropertyValue(hf(k) &amp; &quot;IsOn&quot;) Then
           oFrame.VertOrient = IIf(k = 0, com.sun.star.text.VertOrientation.TOP, com.sun.star.text.VertOrientation.BOTTOM)
           oFrame.VertOrientRelation = com.sun.star.text.RelOrientation.PAGE_FRAME
           oCursor.gotoRange(oFrame.getStart(), False)
           y = oCursor.getPosition().Y
           oFrame.VertOrientRelation = com.sun.star.text.RelOrientation.PAGE_PRINT_AREA
           oCursor.gotoRange(oFrame.getStart(), False)
-          nTaken = Abs(oCursor.getPosition().Y - y) - oStyles.getByIndex(i).getPropertyValue(sides(k) &amp; &quot;Margin&quot;) - EdgeSpace(oStyles.getByIndex(i), sides(k), True)
+          nTaken = Abs(oCursor.getPosition().Y - y) - styles(i).getPropertyValue(sides(k) &amp; &quot;Margin&quot;) - EdgeSpace(styles(i), sides(k), True)
           &apos; Positions are rounded from twips.
-          If nTaken &gt; oStyles.getByIndex(i).getPropertyValue(hf(k) &amp; &quot;Height&quot;) + 3 And nTaken &gt; nNeed(k, i) Then
+          If nTaken &gt; styles(i).getPropertyValue(hf(k) &amp; &quot;Height&quot;) + 3 And nTaken &gt; nNeed(k, i) Then
             nNeed(k, i) = nTaken
             MeasurePages = True
           End If
@@ -762,7 +842,7 @@ End Function
 &apos; Stores in nNeed the height that the text of the headers and footers of a
 &apos; spreadsheet takes. The API does not tell it, so an empty sheet shows how much
 &apos; less of its rows a page holds with the header on.
-Sub MeasureSheets(oDoc, oStyles, nNeed())
+Sub MeasureSheets(oDoc, styles, nNeed())
   Dim oSheet, oStyle, sSheet, i, j, k, sName, names, before(), nRow, nFull, nFullBorder, nBorder
   names = Array(&quot;HeaderIsOn&quot;, &quot;HeaderIsDynamicHeight&quot;, &quot;HeaderHeight&quot;, &quot;HeaderBodyDistance&quot;, &quot;FooterIsOn&quot;, &quot;FooterIsDynamicHeight&quot;, &quot;FooterHeight&quot;, &quot;FooterBodyDistance&quot;, &quot;TopMargin&quot;, &quot;BottomMargin&quot;, &quot;PageScale&quot;, &quot;ScaleToPages&quot;, &quot;ScaleToPagesX&quot;, &quot;ScaleToPagesY&quot;, &quot;Height&quot;)
   nFullBorder = -1
@@ -772,9 +852,9 @@ Sub MeasureSheets(oDoc, oStyles, nNeed())
   oSheet = oDoc.Sheets.getByName(sSheet)
   &apos; The height of a row is a whole number of twips.
   nRow = CLng(oSheet.Rows.getByIndex(0).Height * 1440 / 2540) * 2540 / 1440
-  For i = 0 To oStyles.Count - 1
-    oStyle = oStyles.getByIndex(i)
-    If oStyle.isInUse() And (oStyle.HeaderIsOn Or oStyle.FooterIsOn) Then
+  For i = 0 To UBound(styles)
+    oStyle = styles(i)
+    If oStyle.HeaderIsOn Or oStyle.FooterIsOn Then
       before = oStyle.getPropertyValues(names)
       oStyle.HeaderIsOn = False
       oStyle.FooterIsOn = False

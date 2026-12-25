@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -92,6 +93,10 @@ type sheet struct {
 	columns, rows int
 	layout        string
 	header        string
+	hidden        bool
+
+	// attributes are those of its table.
+	attributes string
 }
 
 // spreadsheet writes a flat ODS. Each cell is 40 x 10 mm.
@@ -102,9 +107,9 @@ func spreadsheet(t *testing.T, sheets ...sheet) string {
 	for _, s := range sheets {
 		layouts.WriteString(s.layout)
 		masters.WriteString(`<style:master-page style:name="` + s.name + `" style:page-layout-name="` + s.name + `">` + s.header + `</style:master-page>`)
-		layouts.WriteString(`<style:style style:name="T` + s.name + `" style:family="table" style:master-page-name="` + s.name + `"><style:table-properties table:display="true"/></style:style>`)
+		layouts.WriteString(`<style:style style:name="T` + s.name + `" style:family="table" style:master-page-name="` + s.name + `"><style:table-properties table:display="` + strconv.FormatBool(!s.hidden) + `"/></style:style>`)
 
-		fmt.Fprintf(&tables, `<table:table table:name="%s" table:style-name="T%s"><table:table-column table:style-name="C" table:number-columns-repeated="%d"/>`, s.name, s.name, s.columns)
+		fmt.Fprintf(&tables, `<table:table table:name="%s" table:style-name="T%s" %s><table:table-column table:style-name="C" table:number-columns-repeated="%d"/>`, s.name, s.name, s.attributes, s.columns)
 		for row := range s.rows {
 			tables.WriteString(`<table:table-row table:style-name="R">`)
 			for column := range s.columns {
@@ -503,6 +508,128 @@ func TestPageSetup_MarginsTooLarge(t *testing.T) {
 				convertFixture(t, input, lok.DefaultOptions())
 			})
 		}
+	}
+}
+
+// TestPageSetup_MarginsTooLargeOnSheets pins that margins need room on the pages
+// that print, and on no other: not on those of a sheet that is hidden, left out,
+// empty, or whose print range is set to none.
+func TestPageSetup_MarginsTooLargeOnSheets(t *testing.T) {
+	portrait := pageLayout("A", false, 1000, 1000, 1000, 1000, "", "")
+
+	// Margins of 220 mm fit on the height of a portrait page only.
+	landscape := func(rows int, hidden bool, attributes string) sheet {
+		return sheet{name: "B", columns: 1, rows: rows, layout: pageLayout("B", true, 1000, 1000, 1000, 1000, "", ""), hidden: hidden, attributes: attributes}
+	}
+
+	// A header taller than the page.
+	headed := sheet{
+		name: "B", columns: 1, rows: 3, hidden: true,
+		layout: pageLayout("B", false, 1000, 1000, 1000, 1000, "", headerHeight),
+		header: `<style:header>` + strings.Repeat(`<text:p>HEAD</text:p>`, 100) + `</style:header>`,
+	}
+
+	tests := []struct {
+		name    string
+		sheet   sheet
+		options func(*lok.Options)
+		wantErr bool
+	}{
+		{name: "visible", sheet: landscape(3, false, ""), wantErr: true},
+		{name: "visible and selected", sheet: landscape(3, false, ""), options: func(o *lok.Options) { o.Sheets = []string{"B"} }, wantErr: true},
+		{name: "left out", sheet: landscape(3, false, ""), options: func(o *lok.Options) { o.Sheets = []string{"A", "C"} }},
+		{name: "hidden", sheet: landscape(3, true, "")},
+		{name: "hidden and exported", sheet: landscape(3, true, ""), options: func(o *lok.Options) { o.ExportHiddenSheets = true }, wantErr: true},
+		{name: "hidden and selected", sheet: landscape(3, true, ""), options: func(o *lok.Options) { o.SheetNumbers = []int{2} }, wantErr: true},
+		{name: "hidden with a header", sheet: headed},
+		{name: "exported with a header", sheet: headed, options: func(o *lok.Options) { o.ExportHiddenSheets = true }, wantErr: true},
+		{name: "empty", sheet: landscape(0, false, "")},
+		{name: "no print range", sheet: landscape(3, false, `table:print="false"`)},
+	}
+
+	for _, tt := range tests {
+		// Room is missing across as it is down.
+		for _, turned := range []bool{false, true} {
+			if turned && tt.sheet.header != "" {
+				continue
+			}
+
+			t.Run(fmt.Sprintf("%s, turned %t", tt.name, turned), func(t *testing.T) {
+				opts := lok.DefaultOptions()
+				if tt.options != nil {
+					tt.options(&opts)
+				}
+
+				first, second := sheet{name: "A", columns: 1, rows: 3, layout: portrait}, tt.sheet
+				opts.MarginTop, opts.MarginBottom = new(11000), new(11000)
+
+				if turned {
+					first.layout = pageLayout("A", true, 1000, 1000, 1000, 1000, "", "")
+					second.layout = pageLayout("B", false, 1000, 1000, 1000, 1000, "", "")
+					opts.MarginTop, opts.MarginBottom = nil, nil
+					opts.MarginLeft, opts.MarginRight = new(11000), new(11000)
+				}
+
+				input := spreadsheet(t, first, second)
+				if !tt.wantErr {
+					// LibreOffice tells of the next sheet for one without a page.
+					last := first
+					last.name, last.layout = "C", strings.ReplaceAll(first.layout, `"A"`, `"C"`)
+					input = spreadsheet(t, first, second, last)
+				}
+
+				if tt.wantErr {
+					_, err := lok.Convert(sharedOffice, input, filepath.Join(t.TempDir(), "out.pdf"), opts)
+					if !errors.Is(err, lok.ErrMarginsTooLarge) {
+						t.Fatalf("Convert err = %v, want %v", err, lok.ErrMarginsTooLarge)
+					}
+
+					return
+				}
+
+				if got := pageStarts(t, convertFixture(t, input, opts), "A0x0", "B0x0", "C0x0"); !slices.Equal(got, []string{"A0x0", "C0x0"}) {
+					t.Errorf("the pages start with %q, want those of sheets A and C", got)
+				}
+			})
+		}
+	}
+
+	t.Run("shared page style", func(t *testing.T) {
+		b, err := os.ReadFile(spreadsheet(t, sheet{name: "A", columns: 2, rows: 3, layout: portrait}, landscape(3, true, "")))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		input := writeFixture(t, "shared.fods", strings.Replace(string(b), `style:master-page-name="A"`, `style:master-page-name="B"`, 1))
+
+		opts := lok.DefaultOptions()
+		opts.MarginTop, opts.MarginBottom = new(11000), new(11000)
+
+		if _, err := lok.Convert(sharedOffice, input, filepath.Join(t.TempDir(), "out.pdf"), opts); !errors.Is(err, lok.ErrMarginsTooLarge) {
+			t.Errorf("Convert err = %v, want %v", err, lok.ErrMarginsTooLarge)
+		}
+	})
+}
+
+// TestPageSetup_HiddenSheetOfTheEmbeddedDocument pins that a page without room
+// keeps its size in the document that the PDF also holds.
+func TestPageSetup_HiddenSheetOfTheEmbeddedDocument(t *testing.T) {
+	opts := lok.DefaultOptions()
+	opts.AddOriginalDocumentAsStream = true
+	opts.MarginTop, opts.MarginBottom = new(11000), new(11000)
+
+	out := convertFixture(t, spreadsheet(t,
+		sheet{name: "A", columns: 2, rows: 3, layout: pageLayout("A", false, 1000, 1000, 1000, 1000, "", "")},
+		sheet{name: "B", columns: 2, rows: 3, layout: pageLayout("B", true, 1000, 1000, 1000, 1000, "", ""), hidden: true},
+	), opts)
+
+	opts = lok.DefaultOptions()
+	opts.Sheets = []string{"B"}
+	opts.MarginTop, opts.MarginBottom = new(1000), new(1000)
+
+	width, height := pdfPageSize(t, convertFixture(t, embeddedDocument(t, out, "original.ods"), opts))
+	if !approxEqual(width, points(29700), tolerance) || !approxEqual(height, points(21000), tolerance) {
+		t.Errorf("the page of the hidden sheet is %.1fx%.1f, want A4 in landscape", width, height)
 	}
 }
 

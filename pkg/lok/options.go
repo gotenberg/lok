@@ -146,8 +146,8 @@ type Options struct {
 	// while it fits in the margin. It moves toward the edge otherwise, and the
 	// content starts below it when the edge is not enough. Presentations and
 	// drawings have no margins. [Convert] rejects a negative margin with
-	// [ErrInvalidPageSetup], and margins that leave no room for the content
-	// with [ErrMarginsTooLarge]. Not a filter option.
+	// [ErrInvalidPageSetup], and margins that leave no room for the content on
+	// a page that prints with [ErrMarginsTooLarge]. Not a filter option.
 	MarginTop *int
 
 	// MarginRight sets the right margin as MarginTop sets the top one: the

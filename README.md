@@ -142,7 +142,7 @@ opts.PaperFormat = lok.PaperFormatA4
 opts.KeepPageOrientation = true // a landscape page stays landscape
 ```
 
-`MarginTop`, `MarginRight`, `MarginBottom` and `MarginLeft` set the distance from the edges of the page to its content, in 1/100 mm, for spreadsheets and text documents. A nil side keeps the document's own margin, and 0 is a margin. A header or a footer that no longer fits moves toward the edge, then pushes the content: it never overlaps it. Margins that leave no room for the content fail with `ErrMarginsTooLarge`. `FitToPagesWide` and `FitToPagesTall` shrink each sheet of a spreadsheet to print on at most that many pages across and down. LibreOffice shrinks no further than 10%, so a very large sheet can take more.
+`MarginTop`, `MarginRight`, `MarginBottom` and `MarginLeft` set the distance from the edges of the page to its content, in 1/100 mm, for spreadsheets and text documents. A nil side keeps the document's own margin, and 0 is a margin. A header or a footer that no longer fits moves toward the edge, then pushes the content: it never overlaps it. Margins that leave no room for the content on a page that prints fail with `ErrMarginsTooLarge`. `FitToPagesWide` and `FitToPagesTall` shrink each sheet of a spreadsheet to print on at most that many pages across and down. LibreOffice shrinks no further than 10%, so a very large sheet can take more.
 
 ```go
 opts.MarginTop = new(1000)   // 10 mm
