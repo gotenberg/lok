@@ -1,8 +1,10 @@
 package profile
 
 import (
+	"html"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -56,5 +58,47 @@ func TestRegisterModule_Idempotent(t *testing.T) {
 
 	if n := strings.Count(string(got), `library:name="LokGeometry"`); n != 1 {
 		t.Errorf("expected exactly one LokGeometry element, got %d", n)
+	}
+}
+
+// TestModule_FilesAndErrors pins that the macro writes only the files the
+// environment names, and that it hides no failure: Basic then stops, and the
+// report lacks the word that tells it finished.
+func TestModule_FilesAndErrors(t *testing.T) {
+	var statements []string
+	for line := range strings.Lines(html.UnescapeString(moduleXBA)) {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "'") {
+			statements = append(statements, line)
+		}
+	}
+
+	// The configuration node of the languages is not a file.
+	const configuration = `"/org.openoffice.`
+
+	path := regexp.MustCompile(`(?i)"(/|\\|[a-z]:\\|file:)`)
+	banned := regexp.MustCompile(`(?i)\bOn (Local )?Error\b|^(Open|Kill|FileCopy|MkDir|Print|MsgBox)\b|\bShell\(`)
+	variable := regexp.MustCompile(`Environ\((.{0,5})`)
+	write := regexp.MustCompile(`\bWriteFile\((.{0,13})`)
+
+	for _, statement := range statements {
+		if path.MatchString(strings.ReplaceAll(statement, configuration, "")) {
+			t.Errorf("an absolute path: %s", statement)
+		}
+
+		if banned.MatchString(statement) {
+			t.Errorf("an error handler, a message or a file access: %s", statement)
+		}
+
+		for _, name := range variable.FindAllStringSubmatch(statement, -1) {
+			if name[1] != `"LOK_` {
+				t.Errorf("a variable lok does not set: %s", statement)
+			}
+		}
+
+		for _, file := range write.FindAllStringSubmatch(statement, -1) {
+			if file[1] != `Environ("LOK_` && !strings.HasPrefix(statement, "Sub WriteFile(") {
+				t.Errorf("a file the environment does not name: %s", statement)
+			}
+		}
 	}
 }

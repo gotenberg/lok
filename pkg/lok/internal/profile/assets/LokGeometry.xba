@@ -13,6 +13,14 @@
 &apos;              side) sets the distance from the page&apos;s edges to its content.
 &apos;   LOK_FIT_TO_PAGES = &quot;wide,tall&quot; shrinks each sheet to that many pages (0:
 &apos;              as many as the sheet needs).
+&apos;   LOK_SHEET_SETUP = &quot;recalculate,rows,grid,headings&quot; sets how spreadsheets
+&apos;              print. recalculate 1 computes every formula again, and 2 does so
+&apos;              unless too many fail: see Recalculate. rows repeats
+&apos;              that many rows from the top of each sheet on its pages, 0 keeps
+&apos;              the ones of the file. grid and headings print the cell grid, and
+&apos;              the row numbers and column letters (0/1, empty keeps the file&apos;s).
+&apos;   LOK_KEPT_RESULTS = the formulas whose result of the file recalculate keeps,
+&apos;              in the form UncomputedResults returns.
 &apos;   LOK_SHEETS = what to do with each sheet of a spreadsheet, separated by
 &apos;              commas: 0 leaves it out, 1 prints what the workbook prints of it,
 &apos;              2 prints it even when it is hidden.
@@ -30,13 +38,14 @@
 &apos;              an error, so nothing but a file saying so is a success.
 Sub Prepare
   Dim geom, doIdx, noHeader, hideChanges, parts, bLand, nW, nH, bKeep, hasGeom
-  Dim oEnum, oDoc, oStyles, i, oIndexes, j, oDisp, margins, fit, sheets, slides, bCount, sReport, sPages, sCount
+  Dim oEnum, oDoc, oStyles, i, oIndexes, j, oDisp, margins, fit, sheetSetup, sheets, slides, bCount, sReport, sPages, sCount
   geom = Environ(&quot;LOK_GEOM&quot;)
   doIdx = (Environ(&quot;LOK_UPDATE_INDEXES&quot;) = &quot;1&quot;)
   noHeader = (Environ(&quot;LOK_DISABLE_CALC_HEADER&quot;) = &quot;1&quot;)
   hideChanges = (Environ(&quot;LOK_SHOW_CHANGES&quot;) = &quot;0&quot;)
   margins = Split(Environ(&quot;LOK_MARGINS&quot;), &quot;,&quot;)
   fit = Split(Environ(&quot;LOK_FIT_TO_PAGES&quot;), &quot;,&quot;)
+  sheetSetup = Split(Environ(&quot;LOK_SHEET_SETUP&quot;), &quot;,&quot;)
   sheets = Split(Environ(&quot;LOK_SHEETS&quot;), &quot;,&quot;)
   slides = Split(Environ(&quot;LOK_SLIDES&quot;), &quot;,&quot;)
   bCount = (Environ(&quot;LOK_COUNT_PAGES&quot;) = &quot;1&quot;)
@@ -54,10 +63,20 @@ Sub Prepare
       hasGeom = (bLand Or (nW &gt; 0 And nH &gt; 0))
     End If
   End If
-  If (Not hasGeom) And (Not doIdx) And (Not noHeader) And (Not hideChanges) And UBound(margins) &lt; 3 And UBound(fit) &lt; 1 And UBound(sheets) &lt; 0 And UBound(slides) &lt; 0 And Not bCount Then Exit Sub
+  If (Not hasGeom) And (Not doIdx) And (Not noHeader) And (Not hideChanges) And UBound(slides) &lt; 0 And Environ(&quot;LOK_PAGE_SETUP_REPORT&quot;) = &quot;&quot; Then Exit Sub
   oEnum = StarDesktop.Components.createEnumeration()
   Do While oEnum.hasMoreElements()
     oDoc = oEnum.nextElement()
+    If UBound(sheetSetup) &gt;= 3 And HasUnoInterfaces(oDoc, &quot;com.sun.star.sheet.XSpreadsheetDocument&quot;) Then
+      If sheetSetup(0) &lt;&gt; &quot;0&quot; Then
+        sReport = Recalculate(oDoc, sheetSetup(0) = &quot;2&quot;, Environ(&quot;LOK_KEPT_RESULTS&quot;))
+        If sReport &lt;&gt; &quot;ok&quot; Then
+          WriteFile(Environ(&quot;LOK_PAGE_SETUP_REPORT&quot;), sReport)
+          Exit Sub
+        End If
+      End If
+      SetSheets(oDoc, sheetSetup)
+    End If
     If hasGeom Then SetPaper(oDoc, bLand, nW, nH, bKeep)
     If noHeader And HasUnoInterfaces(oDoc, &quot;com.sun.star.sheet.XSpreadsheetDocument&quot;) Then
       oStyles = oDoc.StyleFamilies.getByName(&quot;PageStyles&quot;)
@@ -83,6 +102,9 @@ Sub Prepare
       If hasGeom Then SetPaper(oDoc, bLand, nW, nH, bKeep)
     End If
     If UBound(fit) &gt;= 1 And HasUnoInterfaces(oDoc, &quot;com.sun.star.sheet.XSpreadsheetDocument&quot;) Then SetFit(oDoc, CLng(fit(0)), CLng(fit(1)))
+    If UBound(sheetSetup) &gt;= 3 And sReport = &quot;ok&quot; Then
+      If CLng(sheetSetup(1)) &gt; 0 And HasUnoInterfaces(oDoc, &quot;com.sun.star.sheet.XSpreadsheetDocument&quot;) Then sReport = RepeatRows(oDoc, CLng(sheetSetup(1)), sheets)
+    End If
     If UBound(sheets) &gt;= 0 And HasUnoInterfaces(oDoc, &quot;com.sun.star.sheet.XSpreadsheetDocument&quot;) Then
       If Environ(&quot;LOK_SINGLE_PAGES&quot;) = &quot;1&quot; Then
         sPages = SheetsWithContent(oDoc, sheets)
@@ -113,6 +135,239 @@ Sub Prepare
   Loop
   If Environ(&quot;LOK_PAGE_SETUP_REPORT&quot;) &lt;&gt; &quot;&quot; Then WriteFile(Environ(&quot;LOK_PAGE_SETUP_REPORT&quot;), sReport &amp; Chr(10) &amp; sPages &amp; Chr(10) &amp; sCount)
 End Sub
+
+&apos; Applies the grid and the headings of LOK_SHEET_SETUP to a spreadsheet.
+Sub SetSheets(oDoc, setup)
+  Dim oStyles, i
+  If setup(2) = &quot;&quot; And setup(3) = &quot;&quot; Then Exit Sub
+  oStyles = oDoc.StyleFamilies.getByName(&quot;PageStyles&quot;)
+  For i = 0 To oStyles.Count - 1
+    If setup(2) &lt;&gt; &quot;&quot; Then oStyles.getByIndex(i).PrintGrid = (setup(2) = &quot;1&quot;)
+    If setup(3) &lt;&gt; &quot;&quot; Then oStyles.getByIndex(i).PrintHeaders = (setup(3) = &quot;1&quot;)
+  Next i
+End Sub
+
+&apos; Computes every formula again. A formula LibreOffice cannot compute, such as a
+&apos; call to a macro or to a file it may not read, must keep the result of the
+&apos; file, which the calculation loses. So this returns &quot;ok&quot;, or &quot;keep&quot;, a tab and
+&apos; what UncomputedResults returns: the document must then be loaded again, and
+&apos; prepared with that as sKeep.
+&apos;
+&apos; bAuto is for a workbook that asks for the calculation itself. No result of the
+&apos; file then turns into an error, not even one Excel gives too, and with more
+&apos; than MAX_FAILED new errors this returns &quot;drop&quot;: each result to keep takes up
+&apos; to half a millisecond.
+Function Recalculate(oDoc, bAuto, sKeep) As String
+  Const MAX_FAILED = 2000
+  Dim i, nFailed, oFailed, sFailed
+  Recalculate = &quot;ok&quot;
+  If sKeep &lt;&gt; &quot;&quot; Then
+    RecalculateKeeping(oDoc, Split(sKeep, &quot;;&quot;), bAuto)
+    Exit Function
+  End If
+
+  i = oDoc.Sheets.Count - 1
+  Dim before(i), failed(i)
+  For i = 0 To oDoc.Sheets.Count - 1
+    before(i) = FailedFormulas(oDoc.Sheets.getByIndex(i))
+  Next i
+  oDoc.calculateAll()
+  For i = 0 To oDoc.Sheets.Count - 1
+    oFailed = oDoc.createInstance(&quot;com.sun.star.sheet.SheetCellRanges&quot;)
+    oFailed.addRangeAddresses(FailedFormulas(oDoc.Sheets.getByIndex(i)), False)
+    If oFailed.getCount() &gt; 0 And UBound(before(i)) &gt;= 0 Then oFailed.removeRangeAddresses(before(i))
+    failed(i) = oFailed.getRangeAddresses()
+    nFailed = nFailed + CellCount(failed(i))
+  Next i
+  If nFailed = 0 Then Exit Function
+  If bAuto And nFailed &gt; MAX_FAILED Then
+    Recalculate = &quot;drop&quot;
+    Exit Function
+  End If
+  sFailed = UncomputedResults(oDoc, failed, nFailed, bAuto)
+  If sFailed &lt;&gt; &quot;&quot; Then Recalculate = &quot;keep&quot; &amp; Chr(9) &amp; sFailed
+End Function
+
+&apos; The addresses of the formulas of oSheet that give an error.
+Function FailedFormulas(oSheet)
+  FailedFormulas = oSheet.queryFormulaCells(com.sun.star.sheet.FormulaResult.ERROR).getRangeAddresses()
+End Function
+
+&apos; The number of cells of the ranges at areas.
+Function CellCount(areas) As Double
+  Dim a
+  For Each a In areas
+    CellCount = CellCount + CDbl(a.EndColumn - a.StartColumn + 1) * (a.EndRow - a.StartRow + 1)
+  Next a
+End Function
+
+&apos; The formulas to keep the results of, as &quot;sheet,column,first row,last row&quot;
+&apos; separated by semicolons. failed holds the addresses of the errors of each
+&apos; sheet, nFailed in all. Without bAll, the errors a spreadsheet shows as its
+&apos; result are left out.
+Function UncomputedResults(oDoc, failed, nFailed, bAll) As String
+  Dim i, e, x, y, n, nLast, nLength
+  Dim runs(nFailed - 1)
+  n = 0
+  For i = 0 To UBound(failed)
+    For Each e In failed(i)
+      For x = e.StartColumn To e.EndColumn
+        y = e.StartRow
+        Do While y &lt;= e.EndRow
+          nLast = e.EndRow
+          If Not bAll Then nLast = LastUncomputed(oDoc.Sheets.getByIndex(i), x, y, e.EndRow)
+          If nLast &gt;= y Then
+            runs(n) = i &amp; &quot;,&quot; &amp; x &amp; &quot;,&quot; &amp; y &amp; &quot;,&quot; &amp; nLast
+            nLength = nLength + Len(runs(n)) + 1
+            n = n + 1
+          End If
+          y = nLast + 2
+        Loop
+      Next x
+    Next e
+  Next i
+  &apos; The array has room for more runs than there are.
+  If n &gt; 0 Then UncomputedResults = Left(Join(runs, &quot;;&quot;), nLength - 1)
+End Function
+
+&apos; The last row before the first formula of column x, from row nFirst to row
+&apos; nLast, whose error a spreadsheet shows as its result.
+Function LastUncomputed(oSheet, x, nFirst, nLast)
+  Dim y
+  For y = nFirst To nLast
+    If IsSheetError(oSheet.getCellByPosition(x, y).getError()) Then Exit For
+  Next y
+  LastUncomputed = y - 1
+End Function
+
+&apos; Computes every formula again. Those of runs, in the form UncomputedResults
+&apos; returns, that still fail get their results of the file back.
+Sub RecalculateKeeping(oDoc, runs, bAll)
+  Dim i, oRange
+  i = UBound(runs)
+  Dim values(i), formulas(i)
+  For i = 0 To UBound(runs)
+    &apos; No range outlives its turn: LibreOffice tells each one of every write.
+    oRange = RunRange(oDoc, Split(runs(i), &quot;,&quot;))
+    values(i) = oRange.getDataArray()
+    formulas(i) = oRange.getFormulaArray()
+  Next i
+  oDoc.calculateAll()
+  RestoreRuns(oDoc, runs, values, formulas, False, bAll, 0, UBound(runs))
+  RestoreRuns(oDoc, runs, values, formulas, True, bAll, 0, UBound(runs))
+End Sub
+
+&apos; The cells of a run, split into its sheet, column, first row and last row.
+Function RunRange(oDoc, run)
+  RunRange = oDoc.Sheets.getByIndex(CLng(run(0))).getCellRangeByPosition(CLng(run(1)), CLng(run(2)), CLng(run(1)), CLng(run(3)))
+End Function
+
+&apos; Calls RestoreResults for the runs from nFirst to nLast. LibreOffice groups
+&apos; the same formulas of a column, and a write in a group costs its length:
+&apos; starting from the middle, here and in RestoreResults, halves the groups each
+&apos; time.
+Sub RestoreRuns(oDoc, runs, values, formulas, bRetry, bAll, nFirst, nLast)
+  Dim nMiddle
+  If nFirst &gt; nLast Then Exit Sub
+  nMiddle = (nFirst + nLast) \ 2
+  RestoreResults(RunRange(oDoc, Split(runs(nMiddle), &quot;,&quot;)), values(nMiddle), formulas(nMiddle), bRetry, bAll, 0, UBound(values(nMiddle)))
+  RestoreRuns(oDoc, runs, values, formulas, bRetry, bAll, nFirst, nMiddle - 1)
+  RestoreRuns(oDoc, runs, values, formulas, bRetry, bAll, nMiddle + 1, nLast)
+End Sub
+
+&apos; Writes values over the formulas of oRange, a column, from row nFirst to row
+&apos; nLast, that LibreOffice cannot compute, or with bAll over the ones that give
+&apos; any error. A write computes the formulas that depend on the cell. So with
+&apos; bRetry, this first writes the formulas it replaced again: those that failed
+&apos; only because of another one now succeed.
+Sub RestoreResults(oRange, values, formulas, bRetry, bAll, nFirst, nLast)
+  Dim nMiddle, oCell, nError, v
+  If nFirst &gt; nLast Then Exit Sub
+  nMiddle = (nFirst + nLast) \ 2
+  oCell = oRange.getCellByPosition(0, nMiddle)
+  &apos; LibreOffice refuses a write in an array formula. Only the cells it depends
+  &apos; on can give it its result back.
+  If oCell.getArrayFormula() = &quot;&quot; Then
+    If bRetry And oCell.Type &lt;&gt; com.sun.star.table.CellContentType.FORMULA Then oCell.setFormula(formulas(nMiddle)(0))
+    nError = oCell.getError()
+    If nError &lt;&gt; 0 And (bAll Or Not IsSheetError(nError)) Then
+      v = values(nMiddle)(0)
+      If VarType(v) = 8 Then oCell.setString(v) Else oCell.setValue(v)
+    End If
+  End If
+  RestoreResults(oRange, values, formulas, bRetry, bAll, nFirst, nMiddle - 1)
+  RestoreResults(oRange, values, formulas, bRetry, bAll, nMiddle + 1, nLast)
+End Sub
+
+&apos; Reports whether nError is an error a spreadsheet shows as its result, which
+&apos; Excel gives too: #VALUE!, #NUM!, #REF!, #DIV/0! and #N/A.
+Function IsSheetError(nError) As Boolean
+  Select Case nError
+    Case 502, 503, 519, 524, 532, 32767
+      IsSheetError = True
+    Case Else
+      IsSheetError = False
+  End Select
+End Function
+
+Function UsedArea(oSheet)
+  Dim oCursor
+  oCursor = oSheet.createCursor()
+  oCursor.gotoEndOfUsedArea(False)
+  UsedArea = oCursor.getRangeAddress()
+End Function
+
+&apos; Repeats the first nRows rows of each sheet on its pages, in place of the ones
+&apos; of the file. Returns &quot;ok&quot;, or &quot;no room for rows&quot; and the name of a sheet,
+&apos; separated by a tab, when they leave no room for another row: LibreOffice then
+&apos; prints pages that lack the other rows. The margins and the fit must be set.
+Function RepeatRows(oDoc, nRows, sheets) As String
+  Dim oSheet, i, bRepeat, bPrints, rows As New com.sun.star.table.CellRangeAddress
+  rows.StartRow = 0
+  rows.EndRow = nRows - 1
+  For i = 0 To oDoc.Sheets.Count - 1
+    oSheet = oDoc.Sheets.getByIndex(i)
+    &apos; A sheet without another row has nothing to repeat them over, and
+    &apos; LibreOffice would print no more of them than a page holds.
+    bRepeat = (UsedArea(oSheet).EndRow &gt;= nRows)
+    If bRepeat Then
+      bPrints = oSheet.IsVisible
+      If UBound(sheets) &gt;= i Then bPrints = (sheets(i) &lt;&gt; &quot;0&quot;)
+      If bPrints And Not HasRoomForRows(oDoc, oSheet, nRows) Then
+        RepeatRows = &quot;no room for rows&quot; &amp; Chr(9) &amp; oSheet.Name
+        Exit Function
+      End If
+      oSheet.setTitleRows(rows)
+    End If
+    oSheet.setPrintTitleRows(bRepeat)
+  Next i
+  RepeatRows = &quot;ok&quot;
+End Function
+
+&apos; Reports whether a page of oSheet has room for its first nRows rows and the
+&apos; next one.
+Function HasRoomForRows(oDoc, oSheet, nRows) As Boolean
+  Dim oStyle, nRoom, nWidth, nScale, nTaken
+  oStyle = oDoc.StyleFamilies.getByName(&quot;PageStyles&quot;).getByName(oSheet.PageStyle)
+  nRoom = oStyle.Height - oStyle.TopMargin - oStyle.BottomMargin
+  &apos; A height of a page or more means that LibreOffice prints none.
+  If oStyle.HeaderIsOn And oStyle.HeaderHeight &lt; oStyle.Height Then nRoom = nRoom - oStyle.HeaderHeight
+  If oStyle.FooterIsOn And oStyle.FooterHeight &lt; oStyle.Height Then nRoom = nRoom - oStyle.FooterHeight
+  nScale = 100
+  If oStyle.PageScale &gt; 0 Then nScale = oStyle.PageScale
+  If oStyle.ScaleToPages &gt; 0 Or oStyle.ScaleToPagesY &gt; 0 Then
+    &apos; LibreOffice shrinks the sheet until its pages hold it, but no further
+    &apos; than 10%.
+    nScale = 10
+  ElseIf oStyle.ScaleToPagesX &gt; 0 Then
+    nWidth = oSheet.getCellRangeByPosition(0, 0, UsedArea(oSheet).EndColumn, 0).Size.Width
+    If nWidth &gt; 0 Then nScale = 100 * oStyle.ScaleToPagesX * (oStyle.Width - oStyle.LeftMargin - oStyle.RightMargin) / nWidth
+    nScale = Larger(10, IIf(nScale &gt; 100, 100, nScale))
+  End If
+  nTaken = oSheet.getCellRangeByPosition(0, 0, 0, nRows).Size.Height
+  If oStyle.PrintHeaders Then nTaken = nTaken + 450
+  HasRoomForRows = (nTaken * nScale / 100 &lt;= nRoom)
+End Function
 
 Function HasPageStyles(oDoc) As Boolean
   HasPageStyles = False
@@ -208,12 +463,16 @@ End Sub
 &apos; pictures. A shape that cannot hide only takes time.
 Sub HideShapes(oPage)
   Dim i
-  On Error Resume Next
   For i = 0 To oPage.Count - 1
-    oPage.getByIndex(i).Visible = False
+    TurnOff(oPage.getByIndex(i), &quot;Visible&quot;)
   Next i
-  oPage.IsBackgroundVisible = False
-  oPage.IsBackgroundObjectsVisible = False
+  TurnOff(oPage, &quot;IsBackgroundVisible&quot;)
+  TurnOff(oPage, &quot;IsBackgroundObjectsVisible&quot;)
+End Sub
+
+&apos; Sets a property to False where the object has it.
+Sub TurnOff(oObject, sName)
+  If oObject.getPropertySetInfo().hasPropertyByName(sName) Then oObject.setPropertyValue(sName, False)
 End Sub
 
 &apos; Makes an ordinary export print each sheet whole, at its size, from the corner

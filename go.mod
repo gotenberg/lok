@@ -2,7 +2,10 @@ module github.com/gotenberg/lok
 
 go 1.27.5
 
-require github.com/gotenberg/litho v0.0.31
+require (
+	github.com/gotenberg/litho v0.0.31
+	golang.org/x/text v0.45.0
+)
 
 require (
 	github.com/andybalholm/brotli v1.3.0 // indirect
@@ -14,5 +17,4 @@ require (
 	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 	github.com/google/pprof v0.0.0-20261213200306-ca7c90aa472b // indirect
 	golang.org/x/net v0.65.0 // indirect
-	golang.org/x/text v0.45.0 // indirect
 )

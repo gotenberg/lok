@@ -16,15 +16,36 @@ const maxFitToPages = 32767
 const maxMargin = 100_000_000
 
 // pageSetupDone and pageSetupNoRoom start the report the preparation macro
-// writes about the margins, the fit and the sheets.
+// writes about the page setup.
 const (
 	pageSetupDone   = "ok"
 	pageSetupNoRoom = "no room"
+
+	// pageSetupNoRoomForRows starts the report about the rows to repeat.
+	pageSetupNoRoomForRows = "no room for rows"
+
+	// pageSetupKeep starts the report of a recalculation that lost results to
+	// keep, and pageSetupDrop is the one of a recalculation that lost too many.
+	pageSetupKeep = "keep"
+	pageSetupDrop = "drop"
 )
+
+// lostResultsError indicates that LibreOffice cannot compute formulas of a
+// workbook, whose stored results are lost: the document must be loaded again.
+type lostResultsError struct {
+	// kept lists the formulas to keep the results of in the next calculation, as
+	// the macro reads them. Empty means that they are too many to calculate.
+	kept string
+}
+
+func (e *lostResultsError) Error() string {
+	return "stored results lost"
+}
 
 // validatePageSetup returns [ErrInvalidPageSetup] when a margin is negative,
 // when a page count is out of the range LibreOffice takes, or when opts asks to
-// fit sheets it also prints on a single page.
+// fit sheets it also prints on a single page. It checks what
+// [validateSheetSetup] does too.
 func validatePageSetup(opts Options) error {
 	for _, margin := range []struct {
 		name  string
@@ -60,7 +81,7 @@ func validatePageSetup(opts Options) error {
 		}
 	}
 
-	return nil
+	return validateSheetSetup(opts)
 }
 
 // marginsParameter renders the margins of opts as the "top,right,bottom,left"
@@ -148,7 +169,9 @@ func readPageSetupReport(report string) (pageSetup, error) {
 }
 
 // pageSetupError turns the report of the preparation macro into an error:
-// [ErrMarginsTooLarge] when the margins leave no room on a page, and
+// [ErrMarginsTooLarge] when the margins leave no room on a page,
+// [ErrRepeatRowsTooLarge] when the rows to repeat leave none,
+// [lostResultsError] when a recalculation lost results, and
 // [ErrSaveFailed] when the macro stopped before the end, as LibreOfficeKit
 // reports a macro that fails as a success.
 func pageSetupError(report string) error {
@@ -156,9 +179,21 @@ func pageSetupError(report string) error {
 		return nil
 	}
 
+	if report == pageSetupDrop {
+		return &lostResultsError{}
+	}
+
+	if kept, ok := strings.CutPrefix(report, pageSetupKeep+"\t"); ok {
+		return &lostResultsError{kept: kept}
+	}
+
+	if sheet, ok := strings.CutPrefix(report, pageSetupNoRoomForRows+"\t"); ok {
+		return fmt.Errorf("%w: sheet %q", ErrRepeatRowsTooLarge, sheet)
+	}
+
 	fields := strings.Split(report, "\t")
 	if len(fields) != 5 || fields[0] != pageSetupNoRoom {
-		return fmt.Errorf("%w: LibreOffice did not finish setting the pages", ErrSaveFailed)
+		return fmt.Errorf("%w: LibreOffice did not finish setting the pages up", ErrSaveFailed)
 	}
 
 	millimeters := make([]int, 4)

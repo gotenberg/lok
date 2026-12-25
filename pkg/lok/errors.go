@@ -21,8 +21,14 @@ var (
 	// lok accepts.
 	ErrInvalidLocale = errors.New("invalid locale")
 
-	// ErrInvalidPageSetup indicates that a margin or a fit of [Options] is out
-	// of range, or that a fit is combined with [Options.SinglePageSheets].
+	// ErrInvalidCSVOptions indicates that [Options.CSVSeparators] holds a
+	// character that cannot separate fields, or that [Options.FilterOptions] is
+	// combined with the CSV options it replaces.
+	ErrInvalidCSVOptions = errors.New("invalid CSV options")
+
+	// ErrInvalidPageSetup indicates that a margin, a fit or a number of rows to
+	// repeat of [Options] is out of range, or that a fit, these rows, the grid or
+	// the headings are combined with [Options.SinglePageSheets].
 	ErrInvalidPageSetup = errors.New("invalid page setup")
 
 	// ErrMarginsTooLarge indicates that the margins of [Options] leave no room
@@ -32,6 +38,10 @@ var (
 	// ErrUnknownSheet indicates that the workbook has no sheet of a name or a
 	// number that [Options] selects.
 	ErrUnknownSheet = errors.New("unknown sheet")
+
+	// ErrRepeatRowsTooLarge indicates that the rows [Options.RepeatRows] repeats
+	// leave no room on a page for another row of a sheet.
+	ErrRepeatRowsTooLarge = errors.New("repeated rows too large")
 
 	// ErrSaveFailed indicates that a document could not be saved.
 	ErrSaveFailed = errors.New("failed to save document")

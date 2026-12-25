@@ -137,7 +137,9 @@ func defineFlags() *cliOptions {
 
 	// Document load options.
 	flag.StringVar(&o.Password, "password", "", "Document open password")
-	flag.StringVar(&o.FilterOptions, "filter-options", "", "LibreOffice import filter options (empty: the CSV token for a .csv input)")
+	flag.StringVar(&o.FilterOptions, "filter-options", "", "LibreOffice import filter options (empty: the CSV token for a .csv or .tsv input)")
+	flag.StringVar(&o.CSVSeparators, "csv-separators", "", "Characters that separate the fields of a .csv or .tsv input, up to 8 (empty: comma, semicolon and tab for .csv, tab for .tsv)")
+	flag.BoolVar(&o.CSVAsText, "csv-as-text", false, "Print the values of a .csv or .tsv input as they are written, instead of detecting numbers, dates and formulas")
 	flag.BoolVar(&o.EnableMacros, "enable-macros", false, "Run the document's macros, including load-event ones (trusted documents only)")
 	flag.StringVar(&o.Locale, "locale", "", "BCP 47 language tag for locale-dependent formats and the fallback paper size, e.g., \"en-AU\" (empty: the system locale)")
 
@@ -153,6 +155,10 @@ func defineFlags() *cliOptions {
 	flag.Func("margin-left", "Distance from the left edge of the page to its content in `1/100mm` (unset=the document's own, 0=none)", setOptionalInt(&o.MarginLeft))
 	flag.Func("fit-to-pages-wide", "Shrink each sheet to print on at most that many `pages` across (unset=as many as it needs)", setOptionalInt(&o.FitToPagesWide))
 	flag.Func("fit-to-pages-tall", "Shrink each sheet to print on at most that many `pages` down (unset=as many as it needs)", setOptionalInt(&o.FitToPagesTall))
+	flag.Func("repeat-rows", "Repeat that many `rows` from the top of each sheet on each of its pages (unset=the document's own)", setOptionalInt(&o.RepeatRows))
+	flag.BoolFunc("print-gridlines", "Print the cell grid of a spreadsheet (unset=the document's own setting, false=none)", setOptionalBool(&o.PrintGridlines))
+	flag.BoolFunc("print-headings", "Print the row numbers and column letters of a spreadsheet (unset=the document's own setting, false=none)", setOptionalBool(&o.PrintHeadings))
+	flag.BoolVar(&o.Recalculate, "recalculate", false, "Compute every formula of a spreadsheet again instead of printing the stored results")
 
 	// Document commands.
 	flag.BoolVar(&o.UpdateIndexes, "update-indexes", false, "Rebuild TOC and indexes before export")
@@ -258,6 +264,21 @@ func setOptionalInt(dst **int) func(string) error {
 	}
 }
 
+// setOptionalBool returns a [flag.BoolFunc] setter that points dst at the
+// parsed value, as [setOptionalInt] does for an integer.
+func setOptionalBool(dst **bool) func(string) error {
+	return func(s string) error {
+		v, err := strconv.ParseBool(s)
+		if err != nil {
+			return fmt.Errorf("parse boolean: %w", err)
+		}
+
+		*dst = new(v)
+
+		return nil
+	}
+}
+
 // initOffice loads LibreOffice against the --user-profile-path directory when
 // set, so the caller can seed it with settings such as registrymodifications.xcu
 // beforehand, or against a private temporary profile otherwise.
@@ -310,6 +331,8 @@ type longRunningRequest struct {
 	Password                        *string `json:"password,omitempty"` //nolint:gosec // document open password, not a credential
 	EnableMacros                    *bool   `json:"enableMacros,omitempty"`
 	FilterOptions                   *string `json:"filterOptions,omitempty"`
+	CSVSeparators                   *string `json:"csvSeparators,omitempty"`
+	CSVAsText                       *bool   `json:"csvAsText,omitempty"`
 	Locale                          *string `json:"locale,omitempty"`
 	Landscape                       *bool   `json:"landscape,omitempty"`
 	PaperFormat                     *int    `json:"paperFormat,omitempty"`
@@ -322,6 +345,10 @@ type longRunningRequest struct {
 	MarginLeft                      *int    `json:"marginLeft,omitempty"`
 	FitToPagesWide                  *int    `json:"fitToPagesWide,omitempty"`
 	FitToPagesTall                  *int    `json:"fitToPagesTall,omitempty"`
+	RepeatRows                      *int    `json:"repeatRows,omitempty"`
+	PrintGridlines                  *bool   `json:"printGridlines,omitempty"`
+	PrintHeadings                   *bool   `json:"printHeadings,omitempty"`
+	Recalculate                     *bool   `json:"recalculate,omitempty"`
 	UpdateIndexes                   *bool   `json:"updateIndexes,omitempty"`
 	DisableCalcHeader               *bool   `json:"disableCalcHeader,omitempty"`
 	ShowTrackedChanges              *bool   `json:"showTrackedChanges,omitempty"`
@@ -397,6 +424,7 @@ const (
 	codeInvalidPassword = "invalid_password"
 	codeMarginsTooLarge = "margins_too_large"
 	codeUnknownSheet    = "unknown_sheet"
+	codeRowsTooLarge    = "repeat_rows_too_large"
 	codeLoadFailed      = "load_failed"
 	codeSaveFailed      = "save_failed"
 	codeOfficeDestroyed = "office_destroyed"
@@ -410,12 +438,14 @@ func failure(err error) longRunningResponse {
 	code := codeUnknown
 
 	switch {
-	case errors.Is(err, lok.ErrInvalidLocale), errors.Is(err, lok.ErrInvalidPageSetup):
+	case errors.Is(err, lok.ErrInvalidLocale), errors.Is(err, lok.ErrInvalidCSVOptions), errors.Is(err, lok.ErrInvalidPageSetup):
 		code = codeInvalidRequest
 	case errors.Is(err, lok.ErrMarginsTooLarge):
 		code = codeMarginsTooLarge
 	case errors.Is(err, lok.ErrUnknownSheet):
 		code = codeUnknownSheet
+	case errors.Is(err, lok.ErrRepeatRowsTooLarge):
+		code = codeRowsTooLarge
 	case errors.Is(err, lok.ErrInvalidPassword):
 		code = codeInvalidPassword
 	case errors.Is(err, lok.ErrLoadFailed):
@@ -530,6 +560,8 @@ func buildOptsFromRequest(req longRunningRequest) lok.Options {
 	setString(&opts.Password, req.Password)
 	setBool(&opts.EnableMacros, req.EnableMacros)
 	setString(&opts.FilterOptions, req.FilterOptions)
+	setString(&opts.CSVSeparators, req.CSVSeparators)
+	setBool(&opts.CSVAsText, req.CSVAsText)
 	setString(&opts.Locale, req.Locale)
 
 	// Printer descriptor.
@@ -546,6 +578,10 @@ func buildOptsFromRequest(req longRunningRequest) lok.Options {
 	opts.MarginLeft = req.MarginLeft
 	opts.FitToPagesWide = req.FitToPagesWide
 	opts.FitToPagesTall = req.FitToPagesTall
+	opts.RepeatRows = req.RepeatRows
+	opts.PrintGridlines = req.PrintGridlines
+	opts.PrintHeadings = req.PrintHeadings
+	setBool(&opts.Recalculate, req.Recalculate)
 
 	// Document commands.
 	setBool(&opts.UpdateIndexes, req.UpdateIndexes)

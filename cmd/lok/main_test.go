@@ -175,12 +175,66 @@ func TestBuildOptsFromRequest_PageSetup(t *testing.T) {
 // own code.
 func TestFailure_PageSetup(t *testing.T) {
 	for err, want := range map[error]string{
-		lok.ErrInvalidPageSetup: codeInvalidRequest,
-		lok.ErrMarginsTooLarge:  codeMarginsTooLarge,
-		lok.ErrUnknownSheet:     codeUnknownSheet,
+		lok.ErrInvalidPageSetup:   codeInvalidRequest,
+		lok.ErrInvalidCSVOptions:  codeInvalidRequest,
+		lok.ErrMarginsTooLarge:    codeMarginsTooLarge,
+		lok.ErrRepeatRowsTooLarge: codeRowsTooLarge,
+		lok.ErrUnknownSheet:       codeUnknownSheet,
 	} {
 		if got := failure(err).Code; got != want {
 			t.Errorf("failure(%v).Code = %q, want %q", err, got, want)
 		}
+	}
+}
+
+// TestBuildOptsFromRequest_SheetSetup pins that a long-running request sets the CSV
+// and the sheet options, and leaves the absent ones unset.
+func TestBuildOptsFromRequest_SheetSetup(t *testing.T) {
+	decode := func(line string) lok.Options {
+		var req longRunningRequest
+		if err := json.Unmarshal([]byte(line), &req); err != nil {
+			t.Fatalf("decoding %s: %v", line, err)
+		}
+
+		return buildOptsFromRequest(req)
+	}
+
+	opts := decode(`{}`)
+	if opts.CSVSeparators != "" || opts.CSVAsText || opts.RepeatRows != nil || opts.PrintGridlines != nil || opts.PrintHeadings != nil || opts.Recalculate {
+		t.Errorf("an empty request sets a sheet option: %+v", opts)
+	}
+
+	opts = decode(`{"csvSeparators":";\t","csvAsText":true,"repeatRows":2,"printGridlines":true,"printHeadings":false,"recalculate":true}`)
+	if opts.CSVSeparators != ";\t" || !opts.CSVAsText || !opts.Recalculate {
+		t.Errorf("CSVSeparators, CSVAsText, Recalculate = %q, %t, %t", opts.CSVSeparators, opts.CSVAsText, opts.Recalculate)
+	}
+
+	assertOptionalInt(t, "RepeatRows", opts.RepeatRows, new(2))
+
+	if opts.PrintGridlines == nil || !*opts.PrintGridlines || opts.PrintHeadings == nil || *opts.PrintHeadings {
+		t.Errorf("PrintGridlines, PrintHeadings = %v, %v, want true, false", opts.PrintGridlines, opts.PrintHeadings)
+	}
+}
+
+// TestSetOptionalBool pins that a flag alone means true, and that a value it
+// cannot read is an error.
+func TestSetOptionalBool(t *testing.T) {
+	for arg, want := range map[string]bool{"-n": true, "-n=true": true, "-n=false": false} {
+		var got *bool
+
+		fs := flag.NewFlagSet("lok", flag.ContinueOnError)
+		fs.BoolFunc("n", "", setOptionalBool(&got))
+
+		if err := fs.Parse([]string{arg}); err != nil {
+			t.Fatalf("parsing %s: %v", arg, err)
+		}
+
+		if got == nil || *got != want {
+			t.Errorf("%s = %v, want %t", arg, got, want)
+		}
+	}
+
+	if err := setOptionalBool(new(*bool))("maybe"); err == nil {
+		t.Error("expected an error for a value that is no boolean")
 	}
 }

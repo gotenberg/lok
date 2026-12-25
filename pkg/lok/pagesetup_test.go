@@ -126,7 +126,19 @@ func TestPageSetupError(t *testing.T) {
 		t.Errorf("pageSetupError(no room) = %v, want ErrMarginsTooLarge with the lengths", err)
 	}
 
-	for _, report := range []string{"", "no room", "no room\ta\tb\tc\td"} {
+	err = pageSetupError("no room for rows\tMy sheet")
+	if !errors.Is(err, ErrRepeatRowsTooLarge) || !strings.Contains(err.Error(), `"My sheet"`) {
+		t.Errorf("pageSetupError(no room for rows) = %v, want ErrRepeatRowsTooLarge naming the sheet", err)
+	}
+
+	for report, want := range map[string]string{"drop": "", "keep\t0,1,2,3;1,0,0,0": "0,1,2,3;1,0,0,0"} {
+		lost, ok := errors.AsType[*lostResultsError](pageSetupError(report))
+		if !ok || lost.kept != want {
+			t.Errorf("pageSetupError(%q) = %v, want a lostResultsError that keeps %q", report, lost, want)
+		}
+	}
+
+	for _, report := range []string{"", "keep", "no room", "no room\ta\tb\tc\td"} {
 		if err := pageSetupError(report); !errors.Is(err, ErrSaveFailed) {
 			t.Errorf("pageSetupError(%q) = %v, want ErrSaveFailed", report, err)
 		}

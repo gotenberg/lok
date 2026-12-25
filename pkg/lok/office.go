@@ -50,6 +50,8 @@ const (
 	embedsEnv        = "LOK_EMBEDS_DOCUMENT"
 	slidesEnv        = "LOK_SLIDES"
 	countPagesEnv    = "LOK_COUNT_PAGES"
+	sheetSetupEnv    = "LOK_SHEET_SETUP"
+	keptResultsEnv   = "LOK_KEPT_RESULTS"
 	pageSetupEnv     = "LOK_PAGE_SETUP_REPORT"
 )
 
@@ -58,9 +60,10 @@ const (
 const fontMappingsEnv = "LOK_FONT_MAPPINGS"
 
 // preparation lists the document changes the preparation macro applies before
-// export. margins, fitToPages, sheets and slides are the parameters
-// [marginsParameter], [fitToPagesParameter], [sheetsParameter] and
-// [slidesParameter] return; empty ones keep the document's own.
+// export. margins, fitToPages, sheetSetup, sheets and slides are the parameters
+// [marginsParameter], [fitToPagesParameter], [sheetSetupParameter],
+// [sheetsParameter] and [slidesParameter] return; empty ones keep the
+// document's own. keptResults is the one of a [lostResultsError].
 type preparation struct {
 	geometry          geometry
 	updateIndexes     bool
@@ -68,6 +71,8 @@ type preparation struct {
 	showChanges       bool
 	margins           string
 	fitToPages        string
+	sheetSetup        string
+	keptResults       string
 	sheets            string
 	singlePageSheets  bool
 	embedsDocument    bool
@@ -182,8 +187,9 @@ func (o *Office) Close() {
 // document. These changes are not reachable through a UNO dispatch in headless
 // LibreOfficeKit, so a Basic macro applies them through the UNO API. It returns
 // the numbers of the sheets to print on a single page each, none being an
-// ordinary export, and [ErrMarginsTooLarge] when the margins leave no room on a
-// page.
+// ordinary export, [ErrMarginsTooLarge] when the margins leave no room on a
+// page, and [ErrRepeatRowsTooLarge] when the repeated rows leave none. It
+// returns [lostResultsError] for a document to load again.
 func (o *Office) prepareDocument(p preparation) (pageSetup, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -196,7 +202,7 @@ func (o *Office) prepareDocument(p preparation) (pageSetup, error) {
 	// setup went to a file. The profile holds it, as [CountPages] has no output
 	// directory.
 	var reportPath string
-	if p.margins != "" || p.fitToPages != "" || p.sheets != "" || p.countPages {
+	if p.margins != "" || p.fitToPages != "" || p.sheetSetup != "" || p.sheets != "" || p.countPages {
 		report, err := os.CreateTemp(o.profileDir, "lok-page-setup-*.txt")
 		if err != nil {
 			return pageSetup{}, fmt.Errorf("%w: preparing document: %w", ErrSaveFailed, err)
@@ -220,6 +226,8 @@ func (o *Office) prepareDocument(p preparation) (pageSetup, error) {
 		setEnv(showChangesEnv, macroFlag(p.showChanges)),
 		setEnv(marginsEnv, p.margins),
 		setEnv(fitToPagesEnv, p.fitToPages),
+		setEnv(sheetSetupEnv, p.sheetSetup),
+		setEnv(keptResultsEnv, p.keptResults),
 		setEnv(sheetsEnv, p.sheets),
 		setEnv(singlePagesEnv, macroFlag(p.singlePageSheets)),
 		setEnv(embedsEnv, macroFlag(p.embedsDocument)),

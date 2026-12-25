@@ -1,10 +1,10 @@
 package lok
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // Convert loads a document, applies [Options], and exports to PDF. The office
@@ -21,16 +21,21 @@ import (
 // pages of a presentation or a drawing scale down to their paper in that PDF,
 // and the links to a page or a sheet that is left out lead nowhere.
 //
-// It rejects an invalid [Options.Locale] with [ErrInvalidLocale], and margins
-// or a fit out of range with [ErrInvalidPageSetup], before loading. Margins
-// that leave no room on a page fail with [ErrMarginsTooLarge], and a sheet the
-// workbook does not have with [ErrUnknownSheet]. A conversion
-// without a locale is not affected by an earlier one that set it. See
-// [Office.LoadDocumentWithOptions].
+// It rejects an invalid [Options.Locale] with [ErrInvalidLocale], CSV options
+// that do not hold with [ErrInvalidCSVOptions], and margins, a fit or a number
+// of rows to repeat out of range with [ErrInvalidPageSetup], before loading.
+// Margins that leave no room on a page fail with [ErrMarginsTooLarge], rows to
+// repeat with [ErrRepeatRowsTooLarge], and a sheet the workbook does not have
+// with [ErrUnknownSheet]. A conversion without a locale is not affected by an
+// earlier one that set it. See [Office.LoadDocumentWithOptions].
 //
-// A .csv input (any case) loads with [DefaultCSVFilterOptions] when
-// [Options.FilterOptions] is empty. Other formats get no filter options by
-// default: the Writer text filter would read the CSV token as an encoding name.
+// A .csv, .tsv or .txt input (any case) loads in the encoding of its byte order
+// mark, else in UTF-8 when the whole text is valid, else in the code page of
+// [Options.Locale] when that is not Windows-1252, else in Windows-1252 when the
+// text looks Western, else in the one LibreOffice guesses. A .csv or a .tsv
+// loads with the filter options of [Options.CSVSeparators] and
+// [Options.CSVAsText], see [DefaultCSVFilterOptions]. A non-empty
+// [Options.FilterOptions] replaces all of this.
 //
 // The returned [Report] lists the font families the document asks for that
 // LibreOffice drew with another font, and the pages [Options.PageRanges]
@@ -53,7 +58,7 @@ func Convert(office *Office, inputPath, outputPath string, opts Options) (Report
 		}
 	}
 
-	doc, err := open(office, inputPath, opts)
+	doc, err := open(office, inputPath, outputDir, opts)
 	if err != nil {
 		return Report{}, err
 	}
@@ -71,7 +76,7 @@ func Convert(office *Office, inputPath, outputPath string, opts Options) (Report
 	}
 
 	if doc.links != nil {
-		err = settleLinks(outputPath, inputPath, opts, *doc.links)
+		err = settleLinks(outputPath, doc.path, opts, *doc.links)
 		if err != nil {
 			return Report{}, fmt.Errorf("%w: settling the links: %w", ErrSaveFailed, err)
 		}
@@ -116,7 +121,7 @@ func Convert(office *Office, inputPath, outputPath string, opts Options) (Report
 // exports, each with its own [Options.PageRanges], so that LibreOffice holds
 // the pictures of one part at a time.
 func CountPages(office *Office, inputPath string, opts Options) (Report, error) {
-	doc, err := open(office, inputPath, opts)
+	doc, err := open(office, inputPath, office.profileDir, opts)
 	if err != nil {
 		return Report{}, err
 	}
@@ -129,6 +134,9 @@ func CountPages(office *Office, inputPath string, opts Options) (Report, error) 
 // preparedDocument is a loaded document that is ready for its export.
 type preparedDocument struct {
 	*Document
+
+	// path is the file LibreOffice opened: the input or a copy of its text.
+	path string
 
 	// opts are the options to export this document with.
 	opts Options
@@ -146,9 +154,9 @@ type preparedDocument struct {
 }
 
 // open loads a document with the load options and password of opts, then
-// prepares it through a Basic macro. The caller calls done when it no longer
-// needs the document.
-func open(office *Office, inputPath string, opts Options) (*preparedDocument, error) {
+// prepares it through a Basic macro. Its working files go in dir. The caller
+// calls done when it no longer needs the document.
+func open(office *Office, inputPath, dir string, opts Options) (*preparedDocument, error) {
 	if err := ValidateLocale(opts.Locale); err != nil {
 		return nil, err
 	}
@@ -157,21 +165,52 @@ func open(office *Office, inputPath string, opts Options) (*preparedDocument, er
 		return nil, err
 	}
 
-	if opts.FilterOptions == "" && strings.EqualFold(filepath.Ext(inputPath), ".csv") {
-		opts.FilterOptions = DefaultCSVFilterOptions
-	}
-
-	restoreMode := withoutWritePermission(inputPath)
-
-	doc, err := office.LoadDocumentWithPassword(inputPath, BuildLoadOptions(opts), opts.Password)
-	if err != nil {
-		restoreMode()
+	if err := validateCSVOptions(opts); err != nil {
 		return nil, err
 	}
 
-	done := func() {
-		doc.Close()
+	loadPath, opts, removeText, err := readText(inputPath, dir, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	restoreMode := withoutWritePermission(loadPath)
+	cleanUp := func() {
 		restoreMode()
+		removeText()
+	}
+
+	formulas := recalculationFor(opts, inputPath)
+
+	doc, err := openPrepared(office, loadPath, opts, formulas, "")
+	if lost, ok := errors.AsType[*lostResultsError](err); ok {
+		if lost.kept == "" {
+			formulas = recalculateNone
+		}
+
+		doc, err = openPrepared(office, loadPath, opts, formulas, lost.kept)
+	}
+
+	if err != nil {
+		cleanUp()
+		return nil, err
+	}
+
+	doc.done = func() {
+		doc.Close()
+		cleanUp()
+	}
+
+	return doc, nil
+}
+
+// openPrepared loads the document at path and prepares it. kept is the one of a
+// [lostResultsError], empty for the first load. It closes the document when it
+// fails.
+func openPrepared(office *Office, path string, opts Options, formulas recalculation, kept string) (*preparedDocument, error) {
+	doc, err := office.LoadDocumentWithPassword(path, BuildLoadOptions(opts), opts.Password)
+	if err != nil {
+		return nil, err
 	}
 
 	margins := marginsParameter(opts)
@@ -180,7 +219,7 @@ func open(office *Office, inputPath string, opts Options) (*preparedDocument, er
 		// now rather than after the export.
 		_, err = singlePageMargins(opts)
 		if err != nil {
-			done()
+			doc.Close()
 			return nil, err
 		}
 
@@ -191,7 +230,7 @@ func open(office *Office, inputPath string, opts Options) (*preparedDocument, er
 
 	uses, err := sheetsParameter(sheets, opts)
 	if err != nil {
-		done()
+		doc.Close()
 		return nil, err
 	}
 
@@ -212,6 +251,8 @@ func open(office *Office, inputPath string, opts Options) (*preparedDocument, er
 		showChanges:       opts.ShowTrackedChanges,
 		margins:           margins,
 		fitToPages:        fitToPagesParameter(opts),
+		sheetSetup:        sheetSetupParameter(opts, formulas),
+		keptResults:       kept,
 		sheets:            uses,
 		singlePageSheets:  opts.SinglePageSheets,
 		embedsDocument:    opts.AddOriginalDocumentAsStream,
@@ -219,17 +260,17 @@ func open(office *Office, inputPath string, opts Options) (*preparedDocument, er
 		countPages:        len(sheets) > 0 && (opts.SinglePageSheets || opts.PageRanges != ""),
 	})
 	if err != nil {
-		done()
+		doc.Close()
 		return nil, err
 	}
 
-	prepared := &preparedDocument{Document: doc, opts: opts, done: done}
+	prepared := &preparedDocument{Document: doc, path: path, opts: opts}
 
 	switch {
 	case opts.SinglePageSheets && len(sheets) > 0:
 		prepared.opts, prepared.kept, err = withSheetPages(opts, setup.sheetPages)
 		if err != nil {
-			done()
+			doc.Close()
 			return nil, err
 		}
 	case len(slides) > 0:

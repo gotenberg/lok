@@ -39,11 +39,13 @@ const (
 // conversion layer:
 //   - Landscape, PaperFormat, PaperWidth, PaperHeight, KeepPageOrientation,
 //     MarginTop, MarginRight, MarginBottom, MarginLeft, FitToPagesWide,
-//     FitToPagesTall, UpdateIndexes, DisableCalcHeader, ShowTrackedChanges,
-//     Sheets, SheetNumbers, ExportHiddenSheets: applied to the document by a
+//     FitToPagesTall, RepeatRows, PrintGridlines, PrintHeadings, Recalculate,
+//     UpdateIndexes, DisableCalcHeader, ShowTrackedChanges, Sheets,
+//     SheetNumbers, ExportHiddenSheets: applied to the document by a
 //     Basic macro before export. See [Convert].
 //   - Password: answers the document-password request on load.
-//   - EnableMacros, FilterOptions, Locale: passed as document load options.
+//   - EnableMacros, FilterOptions, CSVSeparators, CSVAsText, Locale: passed as
+//     document load options.
 type Options struct {
 	// Landscape sets the page orientation to landscape before export. A page
 	// of a presentation or a drawing scales down to fit its turned paper, as
@@ -76,13 +78,26 @@ type Options struct {
 
 	// FilterOptions sets the LibreOffice import filter options, passed
 	// through as the FilterOptions load property. Empty keeps the filter's
-	// defaults, except for a .csv input, where [Convert] uses
-	// [DefaultCSVFilterOptions]: LibreOfficeKit gives the CSV filter no
-	// separator otherwise, and every line lands in one cell. The value is
-	// filter specific, and other text filters read it differently (the Writer
-	// text filter takes an encoding name), so only set it for the format of the
-	// input. Not a filter option of the PDF export.
+	// defaults, except for a .csv or a .tsv input, where [Convert] builds the
+	// token [DefaultCSVFilterOptions] describes: LibreOfficeKit gives the CSV
+	// filter no separator otherwise, and every line lands in one cell. The value
+	// is filter specific, so only set it for the format of the input. Not a
+	// filter option of the PDF export.
 	FilterOptions string
+
+	// CSVSeparators lists the characters that separate the fields of a .csv or a
+	// .tsv input, up to eight, such as ";" or "|\t". Each one separates. Empty
+	// takes the comma, the semicolon and the tab for a .csv, and the tab for a
+	// .tsv. [Convert] rejects a double quote, a line break, a NUL and a character
+	// above U+FFFF with [ErrInvalidCSVOptions]. Not a filter option of the PDF
+	// export.
+	CSVSeparators string
+
+	// CSVAsText prints each value of a .csv or a .tsv input as it is written,
+	// aligned to the left: "00123" keeps its zeros, and "1/2" is no date. By
+	// default, LibreOffice detects numbers, dates and formulas. Not a filter
+	// option of the PDF export.
+	CSVAsText bool
 
 	// Locale formats the document's locale-dependent content as a BCP 47
 	// language tag such as "en-AU" or "de-DE": built-in date, time, number and
@@ -160,6 +175,35 @@ type Options struct {
 	// FitToPagesTall shrinks each sheet of a spreadsheet to print on at most
 	// that many pages down, as FitToPagesWide does across. Not a filter option.
 	FitToPagesTall *int
+
+	// RepeatRows prints that many rows from the top of each sheet of a
+	// spreadsheet again at the top of each of its pages, from 1 to 1048576, in
+	// place of the rows the document repeats. Nil keeps those. [Convert] rejects
+	// a count out of range, or together with SinglePageSheets, with
+	// [ErrInvalidPageSetup], and rows that leave no room on a page for another
+	// one with [ErrRepeatRowsTooLarge]. Not a filter option.
+	RepeatRows *int
+
+	// PrintGridlines prints the grid between the cells of a spreadsheet, or
+	// leaves it out when false. Nil keeps the document's setting, off for a CSV.
+	// LibreOffice draws the grid of a single page out of place, and no headings
+	// there: [Convert] rejects a true PrintGridlines or PrintHeadings together
+	// with SinglePageSheets with [ErrInvalidPageSetup]. Not a filter option.
+	PrintGridlines *bool
+
+	// PrintHeadings prints the row numbers and the column letters of a
+	// spreadsheet as PrintGridlines does the grid. Not a filter option.
+	PrintHeadings *bool
+
+	// Recalculate computes every formula of a spreadsheet again instead of
+	// printing the results stored in the file. A formula LibreOffice cannot
+	// compute keeps its stored result, which takes up to half a millisecond each.
+	//
+	// Whatever the value, [Convert] also computes them for an Excel workbook that
+	// asks for a full calculation on load. No stored result then turns into an
+	// error, and the file keeps them all when more than 2000 would. Not a filter
+	// option.
+	Recalculate bool
 
 	// ExportFormFields preserves PDF form fields in the output.
 	// Defaults to false, matching LibreOffice.
@@ -349,7 +393,7 @@ type Options struct {
 }
 
 // DefaultCSVFilterOptions is the import filter token [Convert] applies to a
-// .csv input when [Options.FilterOptions] is empty.
+// .csv input in UTF-8 when the options set nothing about it.
 //
 // The token has ten comma-separated positions, as documented in the CSV filter
 // options of the LibreOffice developer guide
@@ -358,9 +402,10 @@ type Options struct {
 //  1. Field separators as decimal ASCII codes joined by "/": 44 (comma), 59
 //     (semicolon) and 9 (tab).
 //  2. Text delimiter: 34 (").
-//  3. Character set: 76 (UTF-8).
+//  3. Character set: 76 (UTF-8), or the one [Convert] finds.
 //  4. First line to import: 1.
-//  5. Cell formats per column: empty, so every column is detected.
+//  5. Cell formats per column: empty, so every column is detected, or text
+//     for every column with [Options.CSVAsText].
 //  6. Language identifier: 0 (system default).
 //  7. Quoted field as text: false, so "1" in quotes is still a number.
 //  8. Detect special numbers: true, so dates and similar are recognized.
