@@ -153,12 +153,12 @@ The hidden sheets of a spreadsheet stay out of the PDF, even those with a print 
 
 In a spreadsheet, `PageRanges` numbers the pages that print: with `SinglePageSheets`, `"2"` is the second of the sheets left once the hidden, unselected and empty ones are out. A link to a page or a sheet that is left out keeps its text and leads nowhere. The others lead to the page of their target, except those LibreOffice does not tell the target of: on the ordinary pages of a spreadsheet, or in a presentation with hidden slides, a link to a page whose number in the document is past the page count of the PDF.
 
-A relative link to a file stays relative: `other.docx` is the file of that name beside the PDF, and never shows the folder the document was converted in. A link to a place the document does not have keeps its text and leads nowhere. An absolute link to a file stays as it is, unless the file is in the folder of the document, or `ExportLinksRelativeFsys` is set.
-
 ```go
 opts.Sheets = []string{"Budget", "2026"} // or by position, from 1:
 opts.SheetNumbers = []int{1, 3}
 ```
+
+A relative link to a file stays relative: `other.docx` is the file of that name beside the PDF, and never shows the folder the document was converted in. A link to a place the document does not have keeps its text and leads nowhere. An absolute link to a file stays as it is, unless the file is in the folder of the document, or `ExportLinksRelativeFsys` is set.
 
 `RepeatRows` prints the first rows of each sheet at the top of every page the sheet takes, in place of the rows the workbook repeats. Rows that leave no room for the others fail with `ErrRepeatRowsTooLarge`. `PrintGridlines` and `PrintHeadings` print the lines between the cells, and the column letters and row numbers; nil keeps the workbook's own setting, and false turns it off. None of them combines with `SinglePageSheets`, except false. `Recalculate` computes the formulas of a workbook again instead of printing the results it stores, and a formula LibreOffice cannot compute, such as a call to a macro or to another file, keeps its stored result. lok also computes the formulas of an Excel workbook that asks for it (`fullCalcOnLoad`), as those of openpyxl and XlsxWriter do. No stored result then turns into an error, and lok prints them all as they are when more than 2000 would.
 
@@ -174,7 +174,7 @@ opts.CSVSeparators = ";"
 opts.CSVAsText = true
 ```
 
-A field that shows where the file is, such as `FILENAME \p` in Word or `&[Path]&[File]` in the header of a workbook, prints the folder the document was converted in. Set `HideDocumentFolder` to print the name of the file alone. A field that shows only the folder then prints nothing.
+A field that shows where the file is, such as `FILENAME \p` in Word or `&[Path]&[File]` in the header of a workbook, prints the folder the document was converted in. Set `HideDocumentFolder` to print the name of the file alone. A field that shows only the folder then prints nothing, except Excel's `&[Path]`, which prints the name.
 
 ```go
 opts.HideDocumentFolder = true // "report.docx", not "/srv/uploads/report.docx"
