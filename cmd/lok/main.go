@@ -462,6 +462,8 @@ func failure(err error) longRunningResponse {
 }
 
 func runLongRunning(opts *cliOptions) int {
+	adoptOrphans()
+
 	office, err := initOffice(opts)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
