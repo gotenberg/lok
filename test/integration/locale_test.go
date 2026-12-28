@@ -4,6 +4,9 @@ package integration
 
 import (
 	"errors"
+	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -83,5 +86,37 @@ func TestLocale_Invalid(t *testing.T) {
 	_, err := lok.Convert(sharedOffice, testdataPath(t, "locale.xlsx"), filepath.Join(t.TempDir(), "out.pdf"), opts)
 	if !errors.Is(err, lok.ErrInvalidLocale) {
 		t.Fatalf("Convert() = %v, want ErrInvalidLocale", err)
+	}
+}
+
+// TestLocale_TurkishFirst validates that a process whose first document is
+// Turkish finds every procedure of the preparation macro, for that document and
+// for the next one: LibreOffice then compares their names in Turkish, where the
+// small letter of I is not i.
+func TestLocale_TurkishFirst(t *testing.T) {
+	input := testdataPath(t, "contacts.csv")
+	dir := t.TempDir()
+
+	var requests strings.Builder
+	for i, locale := range []string{"tr-TR", "en-US"} {
+		fmt.Fprintf(&requests, `{"inputPath":%q,"outputPath":%q,"locale":%q,"hideDocumentFolder":true}`+"\n",
+			input, filepath.Join(dir, fmt.Sprintf("%d.pdf", i)), locale)
+	}
+
+	cmd := exec.Command(cliBinary(t), "--long-running")
+	cmd.Stdin = strings.NewReader(requests.String())
+
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("lok failed: %v: %s", err, out)
+	}
+
+	for i := range 2 {
+		path := filepath.Join(dir, fmt.Sprintf("%d.pdf", i))
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("document %d did not convert: %s", i, out)
+		}
+
+		assertValidPDF(t, path)
 	}
 }

@@ -102,3 +102,20 @@ func TestModule_FilesAndErrors(t *testing.T) {
 		}
 	}
 }
+
+// TestModule_ProcedureNames pins that no procedure has an I in its name. The
+// small letter of I is not i in Turkish: once a document converts in that
+// language, Basic no longer finds such a procedure, whatever the language of the
+// next documents.
+func TestModule_ProcedureNames(t *testing.T) {
+	names := regexp.MustCompile(`(?m)^(?:Sub|Function) (\w+)`).FindAllStringSubmatch(moduleXBA, -1)
+	if len(names) == 0 {
+		t.Fatal("no procedure found")
+	}
+
+	for _, name := range names {
+		if strings.Contains(name[1], "I") {
+			t.Errorf("%s has an I in its name", name[1])
+		}
+	}
+}

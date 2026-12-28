@@ -172,14 +172,14 @@ Sub HideFolder(oDoc)
         End If
       End If
     Loop
-    HideFolderInShapes(oDoc.DrawPage, sName)
+    HideFolderOfShapes(oDoc.DrawPage, sName)
   ElseIf HasUnoInterfaces(oDoc, &quot;com.sun.star.sheet.XSpreadsheetDocument&quot;) Then
     For i = 0 To oDoc.StyleFamilies.getByName(&quot;PageStyles&quot;).Count - 1
       oStyle = oDoc.StyleFamilies.getByName(&quot;PageStyles&quot;).getByIndex(i)
       For Each sContent In Array(&quot;LeftPageHeader&quot;, &quot;RightPageHeader&quot;, &quot;FirstPageHeader&quot;, &quot;LeftPageFooter&quot;, &quot;RightPageFooter&quot;, &quot;FirstPageFooter&quot;)
         oContent = oStyle.getPropertyValue(sContent &amp; &quot;Content&quot;)
         For Each oText In Array(oContent.LeftText, oContent.CenterText, oContent.RightText)
-          HideFolderInText(oText, sName)
+          HideFolderOfText(oText, sName)
         Next oText
         oStyle.setPropertyValue(sContent &amp; &quot;Content&quot;, oContent)
       Next sContent
@@ -187,8 +187,8 @@ Sub HideFolder(oDoc)
   ElseIf HasUnoInterfaces(oDoc, &quot;com.sun.star.drawing.XMasterPagesSupplier&quot;) Then
     For Each oPages In Array(oDoc.DrawPages, oDoc.MasterPages)
       For i = 0 To oPages.Count - 1
-        HideFolderInShapes(oPages.getByIndex(i), sName)
-        If HasUnoInterfaces(oPages.getByIndex(i), &quot;com.sun.star.presentation.XPresentationPage&quot;) Then HideFolderInShapes(oPages.getByIndex(i).getNotesPage(), sName)
+        HideFolderOfShapes(oPages.getByIndex(i), sName)
+        If HasUnoInterfaces(oPages.getByIndex(i), &quot;com.sun.star.presentation.XPresentationPage&quot;) Then HideFolderOfShapes(oPages.getByIndex(i).getNotesPage(), sName)
       Next i
     Next oPages
   End If
@@ -204,31 +204,31 @@ Function ShowsFolder(oField) As Boolean
   ShowsFolder = (oField.FileFormat = com.sun.star.text.FilenameDisplayFormat.FULL Or oField.FileFormat = com.sun.star.text.FilenameDisplayFormat.PATH)
 End Function
 
-&apos; Calls HideFolderInText for the text of shapes, those of groups and tables too.
+&apos; Calls HideFolderOfText for the text of shapes, those of groups and tables too.
 &apos; Two kinds have the interface of a text and fail when asked for it: a form
 &apos; control, and a frame of a text document that starts with a table. The fields of
 &apos; a frame are among those of its document.
-Sub HideFolderInShapes(oShapes, sName)
+Sub HideFolderOfShapes(oShapes, sName)
   Dim oShape, i, x, y
   For i = 0 To oShapes.Count - 1
     oShape = oShapes.getByIndex(i)
     If HasUnoInterfaces(oShape, &quot;com.sun.star.drawing.XShapes&quot;) Then
-      HideFolderInShapes(oShape, sName)
+      HideFolderOfShapes(oShape, sName)
     ElseIf oShape.ShapeType = &quot;com.sun.star.drawing.TableShape&quot; Then
       For y = 0 To oShape.Model.RowCount - 1
         For x = 0 To oShape.Model.ColumnCount - 1
-          HideFolderInText(oShape.Model.getCellByPosition(x, y), sName)
+          HideFolderOfText(oShape.Model.getCellByPosition(x, y), sName)
         Next x
       Next y
     ElseIf oShape.ShapeType &lt;&gt; &quot;com.sun.star.drawing.ControlShape&quot; And oShape.ShapeType &lt;&gt; &quot;FrameShape&quot; And HasUnoInterfaces(oShape, &quot;com.sun.star.text.XText&quot;) Then
-      HideFolderInText(oShape, sName)
+      HideFolderOfText(oShape, sName)
     End If
   Next i
 End Sub
 
 &apos; Replaces the fields of the text of a shape or of a spreadsheet&apos;s header, whose
 &apos; format cannot be set, with sName or nothing.
-Sub HideFolderInText(oText, sName)
+Sub HideFolderOfText(oText, sName)
   Dim oParagraphs, oPortions, oPortion, oCursor, i, n
   &apos; The text of a header has question marks where its fields are.
   If InStr(oText.String, GetPathSeparator()) = 0 And InStr(oText.String, &quot;?&quot;) = 0 Then Exit Sub
@@ -364,7 +364,7 @@ End Function
 Function LastUncomputed(oSheet, x, nFirst, nLast)
   Dim y
   For y = nFirst To nLast
-    If IsSheetError(oSheet.getCellByPosition(x, y).getError()) Then Exit For
+    If CountsAsSheetError(oSheet.getCellByPosition(x, y).getError()) Then Exit For
   Next y
   LastUncomputed = y - 1
 End Function
@@ -419,7 +419,7 @@ Sub RestoreResults(oRange, values, formulas, bRetry, bAll, nFirst, nLast)
   If oCell.getArrayFormula() = &quot;&quot; Then
     If bRetry And oCell.Type &lt;&gt; com.sun.star.table.CellContentType.FORMULA Then oCell.setFormula(formulas(nMiddle)(0))
     nError = oCell.getError()
-    If nError &lt;&gt; 0 And (bAll Or Not IsSheetError(nError)) Then
+    If nError &lt;&gt; 0 And (bAll Or Not CountsAsSheetError(nError)) Then
       v = values(nMiddle)(0)
       If VarType(v) = 8 Then oCell.setString(v) Else oCell.setValue(v)
     End If
@@ -430,12 +430,12 @@ End Sub
 
 &apos; Reports whether nError is an error a spreadsheet shows as its result, which
 &apos; Excel gives too: #VALUE!, #NUM!, #REF!, #DIV/0! and #N/A.
-Function IsSheetError(nError) As Boolean
+Function CountsAsSheetError(nError) As Boolean
   Select Case nError
     Case 502, 503, 519, 524, 532, 32767
-      IsSheetError = True
+      CountsAsSheetError = True
     Case Else
-      IsSheetError = False
+      CountsAsSheetError = False
   End Select
 End Function
 
