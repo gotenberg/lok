@@ -14,6 +14,7 @@ typedef LibreOfficeKitDocument LoKitDocument;
 // LibreOfficeKit document-password callback.
 typedef struct {
     LoKit* pOffice;
+    const char* pURL;
     char* pPassword;
     int nRequests;
 } PasswordState;

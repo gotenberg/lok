@@ -44,7 +44,7 @@ func TestPassword(t *testing.T) {
 	// Run one first so the password request is shown to work after it.
 	convertFixture(t, testdataPath(t, "document.docx"), lok.DefaultOptions())
 
-	for _, format := range []string{"odt", "docx"} {
+	for _, format := range []string{"odt", "docx", "doc"} {
 		t.Run(format, func(t *testing.T) {
 			input := encryptedCopy(t, format)
 

@@ -188,16 +188,22 @@ void lok_bridge_destroy(LoKit* pOffice) {
 // it is safe. A NULL password aborts the load. Only the first request of a load
 // gets the password: a wrong password makes LibreOffice ask again, and
 // answering NULL then stops the loop.
+//
+// setDocumentPassword looks the load up by the URL it was given, and crashes on
+// any other. The payload is not always that URL: the filter of .doc files sends
+// the file name alone. So the answer names the URL of the load, never the
+// payload.
 static void lok_bridge_callback(int nType, const char* pPayload, void* pData) {
+    (void)pPayload;
     PasswordState* pState = (PasswordState*)pData;
-    if (!pState || !pPayload || nType != LOK_BRIDGE_CALLBACK_DOCUMENT_PASSWORD) return;
+    if (!pState || !pState->pURL || nType != LOK_BRIDGE_CALLBACK_DOCUMENT_PASSWORD) return;
 
     const char* pPassword = NULL;
     if (pState->nRequests == 0) pPassword = pState->pPassword;
     pState->nRequests++;
 
-    pState->pOffice->pClass->setDocumentPassword(pState->pOffice, pPayload,
-                                                 pPassword);
+    pState->pOffice->pClass->setDocumentPassword(pState->pOffice,
+                                                 pState->pURL, pPassword);
 }
 
 PasswordState* lok_bridge_enable_document_password(LoKit* pOffice) {
@@ -279,6 +285,7 @@ LoKitDocument* lok_bridge_document_load_with_password(LoKit* pOffice,
                                                       const char* pPassword) {
     if (!pOffice || !pState) return NULL;
 
+    pState->pURL = pURL;
     pState->pPassword = (char*)pPassword;
     pState->nRequests = 0;
 
@@ -287,6 +294,7 @@ LoKitDocument* lok_bridge_document_load_with_password(LoKit* pOffice,
 
     // nRequests stays readable after the call, so the caller can tell a
     // password rejection from any other load failure.
+    pState->pURL = NULL;
     pState->pPassword = NULL;
 
     return pDoc;
